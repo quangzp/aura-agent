@@ -1,0 +1,89 @@
+"""Atomic trajectory persistence after every model response and tool result."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .tools import truncate_text
+
+TRAJECTORY_RESULT_LIMIT = 4000
+
+
+def _write_atomic(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".traj_", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+class TrajectoryLogger:
+    """Incrementally writes `logs_dir / 'trajectory.json'` without storing secrets."""
+
+    def __init__(self, logs_dir: Path, agent_name: str, version: str) -> None:
+        self.path = logs_dir / "trajectory.json"
+        self.agent_name = agent_name
+        self.version = version
+        self.steps: list[dict[str, Any]] = []
+        self.total_input_tokens = 0
+        self.total_output_tokens = 0
+
+    def _save(self) -> None:
+        _write_atomic(
+            self.path,
+            {
+                "agent": self.agent_name,
+                "version": self.version,
+                "total_input_tokens": self.total_input_tokens,
+                "total_output_tokens": self.total_output_tokens,
+                "steps": self.steps,
+            },
+        )
+
+    def record_response(
+        self, *, step: int, model: str, response: Any, tool_calls: list[dict[str, Any]], elapsed_sec: float
+    ) -> None:
+        choice = response.choices[0]
+        usage = getattr(response, "usage", None)
+        usage_dict = {
+            "prompt_tokens": (getattr(usage, "prompt_tokens", None) or 0) if usage is not None else 0,
+            "completion_tokens": (getattr(usage, "completion_tokens", None) or 0) if usage is not None else 0,
+            "total_tokens": (getattr(usage, "total_tokens", None) or 0) if usage is not None else 0,
+        }
+        self.total_input_tokens += usage_dict["prompt_tokens"]
+        self.total_output_tokens += usage_dict["completion_tokens"]
+        self.steps.append(
+            {
+                "step": step,
+                "model": model,
+                "response_id": getattr(response, "id", None),
+                "content": choice.message.content,
+                "tool_calls": tool_calls,
+                "tool_results": [],
+                "finish_reason": choice.finish_reason,
+                "usage": usage_dict,
+                "elapsed_sec": round(elapsed_sec, 3),
+            }
+        )
+        self._save()
+
+    def record_tool_results(self, results: list[dict[str, str]], elapsed_sec: float) -> None:
+        self.steps[-1]["tool_results"] = [
+            {
+                "tool_call_id": r["tool_call_id"],
+                "name": r["name"],
+                "output": truncate_text(r["output"], TRAJECTORY_RESULT_LIMIT),
+            }
+            for r in results
+        ]
+        self.steps[-1]["elapsed_sec"] = round(elapsed_sec, 3)
+        self._save()
