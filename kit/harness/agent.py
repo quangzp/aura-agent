@@ -42,7 +42,8 @@ class VnptAgent(BaseAgent):
         ) as client:
             await run_loop(
                 client=client,
-                model=models["v-swift"],
+                # HARNESS_MODEL chỉ để so sánh model khi chạy thử; mặc định v-swift.
+                model=models[os.environ.get("HARNESS_MODEL", "v-swift")],
                 instruction=instruction,
                 environment=environment,
                 context=context,

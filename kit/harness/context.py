@@ -7,6 +7,8 @@ from typing import Any
 from .tools import truncate_text
 
 TOOL_PLACEHOLDER = "[kết quả tool cũ đã được rút gọn]"
+DOC_PLACEHOLDER = "[kết quả read_document cũ đã rút gọn; bản chép chữ còn trong /tmp/doc_text/]"
+KEEP_DOC_RESULTS = 4
 IMAGE_PLACEHOLDER = "[ảnh cũ đã bỏ khỏi lịch sử]"
 COMPACTED_ARGS = '{"_compacted": true}'
 
@@ -39,11 +41,14 @@ def compact_history(messages: list[dict[str, Any]], keep_recent_tools: int = 6) 
     if len(tool_indices) <= keep_recent_tools:
         return False
     cutoff = tool_indices[-keep_recent_tools] if keep_recent_tools > 0 else len(messages)
+    doc_indices = [i for i in tool_indices if str(messages[i].get("content")).startswith("[read_document]")]
+    kept_docs = set(doc_indices[-KEEP_DOC_RESULTS:])
     changed = False
-    for msg in messages[:cutoff]:
-        if msg.get("role") == "tool" and msg.get("content") != TOOL_PLACEHOLDER:
-            msg["content"] = TOOL_PLACEHOLDER
-            changed = True
+    for i, msg in enumerate(messages[:cutoff]):
+        if msg.get("role") == "tool":
+            if i not in kept_docs and msg.get("content") not in (TOOL_PLACEHOLDER, DOC_PLACEHOLDER):
+                msg["content"] = DOC_PLACEHOLDER if i in doc_indices else TOOL_PLACEHOLDER
+                changed = True
         elif msg.get("role") == "assistant":
             for tc in msg.get("tool_calls") or []:
                 fn = tc.get("function")

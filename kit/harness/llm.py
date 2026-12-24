@@ -67,7 +67,7 @@ async def create_completion(
                 tools=tools,
                 tool_choice="auto",
                 temperature=0.1,
-                max_tokens=4096,
+                max_tokens=8192,
                 stream=False,
                 timeout=min(REQUEST_TIMEOUT_SEC, remaining),
             )

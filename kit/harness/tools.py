@@ -13,11 +13,15 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
+    from openai import AsyncOpenAI
+
+    from .trajectory import TrajectoryLogger
 
 SHELL_OUTPUT_LIMIT = 8000
 MAX_SHELL_TIMEOUT_SEC = 180
 MKDIR_TIMEOUT_SEC = 60
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
+NOTES_LIMIT = 6000
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -61,6 +65,35 @@ TOOLS: list[dict[str, Any]] = [
                     "path": {"type": "string", "description": "Đường dẫn tệp ảnh trong container."},
                 },
                 "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_document",
+            "description": "Đọc tệp PDF hoặc mọi PDF trong một thư mục, kể cả bản scan (tự chép chữ). Dùng thay cho pdftotext/pdftoppm/view_image khi đọc PDF.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Đường dẫn tệp PDF hoặc thư mục trong container."},
+                    "pages": {"type": "string", "description": "Trang cần đọc, ví dụ \"3\" hoặc \"2-5\"; chỉ dùng với một tệp."},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "note",
+            "description": "Ghi vào sổ ghi chú của task. Ghi chú luôn hiển thị ở các bước sau, không bị rút gọn.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "Quy định, ngoại lệ, số hoặc mã cần dùng, kèm tên tệp và trang."},
+                },
+                "required": ["text"],
             },
         },
     },
@@ -190,6 +223,19 @@ async def _view_image(
     ], False
 
 
+def _note(args: dict[str, Any], notes: list[str]) -> tuple[str, bool]:
+    if extra := sorted(set(args) - {"text"}):
+        return f"Error (note): tham số không hợp lệ: {', '.join(extra)}", False
+    text = args.get("text")
+    if not isinstance(text, str) or not (entry := text.strip()):
+        return "Error (note): thiếu chuỗi `text` hợp lệ.", False
+    used = sum(len(n) for n in notes) + len(entry)
+    if used > NOTES_LIMIT:
+        return "Error (note): sổ đã đầy; chỉ ghi ngắn gọn điều còn thiếu.", False
+    notes.append(entry)
+    return f"OK: đã ghi ({used}/{NOTES_LIMIT} ký tự).", False
+
+
 def _finish(args: dict[str, Any]) -> tuple[str, bool]:
     if extra := sorted(set(args) - {"summary"}):
         return f"Error (finish): tham số không hợp lệ: {', '.join(extra)}", False
@@ -200,7 +246,16 @@ def _finish(args: dict[str, Any]) -> tuple[str, bool]:
 
 
 async def execute_tool(
-    name: str, raw_arguments: str | None, environment: BaseEnvironment, deadline: float
+    name: str,
+    raw_arguments: str | None,
+    environment: BaseEnvironment,
+    deadline: float,
+    client: AsyncOpenAI | None = None,
+    model: str = "",
+    trajectory: TrajectoryLogger | None = None,
+    doc_cache: dict[tuple[str, int], str] | None = None,
+    doc_counts: dict[str, int] | None = None,
+    notes: list[str] | None = None,
 ) -> tuple[str | list[dict[str, Any]], bool]:
     """Parse and run a tool call; return `(output, finished)` without crashing on bad inputs or exec errors."""
     if name != "finish" and time.monotonic() >= deadline:
@@ -218,9 +273,26 @@ async def execute_tool(
             return await _write_file(args, environment, deadline)
         if name == "view_image":
             return await _view_image(args, environment, deadline)
+        if name == "read_document":
+            if client is None or trajectory is None:
+                return "Error (read_document): thiếu client hoặc trajectory.", False
+            from .documents import read_document
+
+            return await read_document(
+                args,
+                environment,
+                deadline,
+                client=client,
+                model=model,
+                trajectory=trajectory,
+                cache=doc_cache if doc_cache is not None else {},
+                page_counts=doc_counts if doc_counts is not None else {},
+            )
+        if name == "note":
+            return _note(args, notes if notes is not None else [])
         if name == "finish":
             return _finish(args)
-        return f"Error: không có tool {name!r}; chỉ dùng shell, write_file, view_image, finish.", False
+        return f"Error: không có tool {name!r}; chỉ dùng shell, write_file, view_image, read_document, note, finish.", False
     except asyncio.CancelledError:
         raise
     except Exception as exc:

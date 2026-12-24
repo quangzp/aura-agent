@@ -26,6 +26,15 @@ def _write_atomic(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
+def _extract_usage(response: Any) -> dict[str, int]:
+    usage = getattr(response, "usage", None)
+    return {
+        "prompt_tokens": (getattr(usage, "prompt_tokens", None) or 0) if usage is not None else 0,
+        "completion_tokens": (getattr(usage, "completion_tokens", None) or 0) if usage is not None else 0,
+        "total_tokens": (getattr(usage, "total_tokens", None) or 0) if usage is not None else 0,
+    }
+
+
 class TrajectoryLogger:
     """Incrementally writes `logs_dir / 'trajectory.json'` without storing secrets."""
 
@@ -53,12 +62,7 @@ class TrajectoryLogger:
         self, *, step: int, model: str, response: Any, tool_calls: list[dict[str, Any]], elapsed_sec: float
     ) -> None:
         choice = response.choices[0]
-        usage = getattr(response, "usage", None)
-        usage_dict = {
-            "prompt_tokens": (getattr(usage, "prompt_tokens", None) or 0) if usage is not None else 0,
-            "completion_tokens": (getattr(usage, "completion_tokens", None) or 0) if usage is not None else 0,
-            "total_tokens": (getattr(usage, "total_tokens", None) or 0) if usage is not None else 0,
-        }
+        usage_dict = _extract_usage(response)
         self.total_input_tokens += usage_dict["prompt_tokens"]
         self.total_output_tokens += usage_dict["completion_tokens"]
         self.steps.append(
@@ -74,6 +78,22 @@ class TrajectoryLogger:
                 "elapsed_sec": round(elapsed_sec, 3),
             }
         )
+        self._save()
+
+    def record_sub_call(self, *, model: str, response: Any) -> None:
+        usage_dict = _extract_usage(response)
+        self.total_input_tokens += usage_dict["prompt_tokens"]
+        self.total_output_tokens += usage_dict["completion_tokens"]
+        content = response.choices[0].message.content if getattr(response, "choices", None) else None
+        if self.steps:
+            self.steps[-1].setdefault("sub_calls", []).append(
+                {
+                    "response_id": getattr(response, "id", None),
+                    "model": model,
+                    "content": content,
+                    "usage": usage_dict,
+                }
+            )
         self._save()
 
     def record_tool_results(self, results: list[dict[str, str]], elapsed_sec: float) -> None:
