@@ -1,0 +1,542 @@
+[
+ {
+  "model": "v-swift",
+  "anh": "a.png",
+  "muc_tieu": "tab \"Đơn nghỉ phép\"",
+  "khung": [
+   90,
+   737,
+   202,
+   759
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 1.0,
+  "token": 1204,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [100, 957, 178, 986], \"label\": \"tab \\\"Đơn nghỉ phép\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "a.png",
+  "muc_tieu": "nút \"Lưu dòng\"",
+  "khung": [
+   796,
+   518,
+   888,
+   545
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.5,
+  "token": 1203,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [634, 721, 705, 750], \"label\": \"nút \\\"Lưu dòng\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "a.png",
+  "muc_tieu": "ô nhập bên phải chữ \"Quy đổi:\"",
+  "khung": [
+   711,
+   521,
+   787,
+   542
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 1.2,
+  "token": 1210,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [521, 750, 581, 775], \"label\": \"ô nhập bên phải chữ \\\"Quy đổi:\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "a.png",
+  "muc_tieu": "dòng của Vũ Mỹ Nga ngày 2026-12-30 trong bảng bên phải",
+  "khung": [
+   642,
+   267,
+   1172,
+   285
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.7,
+  "token": 1236,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [520, 430, 988, 456], \"label\": \"dòng của Vũ Mỹ Nga ngày 2026-12-30 trong bảng bên phải\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "a.png",
+  "muc_tieu": "dòng của Đặng Tuấn Nam ngày 2026-12-31 trong bảng bên phải",
+  "khung": [
+   642,
+   187,
+   1172,
+   205
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.8,
+  "token": 1236,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [513, 243, 989, 270], \"label\": \"dòng của Đặng Tuấn Nam ngày 2026-12-31 trong bảng bên phải\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "b.png",
+  "muc_tieu": "nút \"Duyệt\"",
+  "khung": [
+   14,
+   400,
+   84,
+   428
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.5,
+  "token": 1202,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [18, 556, 100, 590], \"label\": \"nút \\\"Duyệt\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "b.png",
+  "muc_tieu": "nút \"Từ chối\"",
+  "khung": [
+   482,
+   400,
+   561,
+   428
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.6,
+  "token": 1203,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [451, 559, 511, 588], \"label\": \"nút \\\"Từ chối\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "b.png",
+  "muc_tieu": "nút mũi tên mở danh sách mã lý do khi từ chối",
+  "khung": [
+   458,
+   404,
+   473,
+   423
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.8,
+  "token": 1208,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [430, 604], \"label\": \"nút mũi tên mở danh sách mã lý do khi từ chối\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "b.png",
+  "muc_tieu": "dòng đơn của Đặng Tuấn Nam nộp ngày 20/12/2026",
+  "khung": [
+   10,
+   69,
+   1170,
+   87
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.5,
+  "token": 1231,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [10, 179, 988, 219], \"label\": \"dòng đơn của Đặng Tuấn Nam nộp ngày 20/12/2026\"}\n]\n```"
+ },
+ {
+  "model": "v-swift",
+  "anh": "b.png",
+  "muc_tieu": "tab \"Bảng công\"",
+  "khung": [
+   1,
+   737,
+   87,
+   759
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.6,
+  "token": 1202,
+  "tho": "```json\n[\n\t{\"bbox_2d\": [13, 946, 70, 972], \"label\": \"tab \\\"Bảng công\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "a.png",
+  "muc_tieu": "tab \"Đơn nghỉ phép\"",
+  "khung": [
+   90,
+   737,
+   202,
+   759
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.5,
+  "token": 1194,
+  "tho": "```json\n[\n\t{\"point_2d\": [120, 974], \"label\": \"tab \\\"Đơn nghỉ phép\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "a.png",
+  "muc_tieu": "nút \"Lưu dòng\"",
+  "khung": [
+   796,
+   518,
+   888,
+   545
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.7,
+  "token": 1193,
+  "tho": "```json\n[\n\t{\"point_2d\": [700, 711], \"label\": \"nút \\\"Lưu dòng\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "a.png",
+  "muc_tieu": "ô nhập bên phải chữ \"Quy đổi:\"",
+  "khung": [
+   711,
+   521,
+   787,
+   542
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.6,
+  "token": 1200,
+  "tho": "```json\n[\n\t{\"point_2d\": [540, 734], \"label\": \"ô nhập bên phải chữ \\\"Quy đổi:\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "a.png",
+  "muc_tieu": "dòng của Vũ Mỹ Nga ngày 2026-12-30 trong bảng bên phải",
+  "khung": [
+   642,
+   267,
+   1172,
+   285
+  ],
+  "x": 730.0,
+  "y": 540.0,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 13.6,
+  "token": 1194,
+  "tho": "```json\n{\"x\": 730, \"y\": 540}\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "a.png",
+  "muc_tieu": "dòng của Đặng Tuấn Nam ngày 2026-12-31 trong bảng bên phải",
+  "khung": [
+   642,
+   187,
+   1172,
+   205
+  ],
+  "x": 500.0,
+  "y": 300.0,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 10.4,
+  "token": 1199,
+  "tho": "```json\n[\n  {\"x\": 500, \"y\": 300}\n]\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "b.png",
+  "muc_tieu": "nút \"Duyệt\"",
+  "khung": [
+   14,
+   400,
+   84,
+   428
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 5.5,
+  "token": 1192,
+  "tho": "```json\n[\n\t{\"point_2d\": [42, 604], \"label\": \"nút \\\"Duyệt\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "b.png",
+  "muc_tieu": "nút \"Từ chối\"",
+  "khung": [
+   482,
+   400,
+   561,
+   428
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 3.6,
+  "token": 1193,
+  "tho": "```json\n[\n  {\"point_2d\": [842, 562], \"label\": \"nút \\\"Từ chối\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "b.png",
+  "muc_tieu": "nút mũi tên mở danh sách mã lý do khi từ chối",
+  "khung": [
+   458,
+   404,
+   473,
+   423
+  ],
+  "x": 330.0,
+  "y": 600.0,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 5.6,
+  "token": 1185,
+  "tho": "```json\n{\"x\": 330, \"y\": 600}\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "b.png",
+  "muc_tieu": "dòng đơn của Đặng Tuấn Nam nộp ngày 20/12/2026",
+  "khung": [
+   10,
+   69,
+   1170,
+   87
+  ],
+  "x": 100.0,
+  "y": 140.0,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 3.6,
+  "token": 1192,
+  "tho": "```json\n{\"x\": 100, \"y\": 140}\n```"
+ },
+ {
+  "model": "v-flash",
+  "anh": "b.png",
+  "muc_tieu": "tab \"Bảng công\"",
+  "khung": [
+   1,
+   737,
+   87,
+   759
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.8,
+  "token": 1193,
+  "tho": "```json\n[\n\t{\"point_2d\": [33, 972], \"label\": \"tab \\\"Bảng công\\\"\"}\n]\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "a.png",
+  "muc_tieu": "tab \"Đơn nghỉ phép\"",
+  "khung": [
+   90,
+   737,
+   202,
+   759
+  ],
+  "x": 110.0,
+  "y": 983.0,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 3.0,
+  "token": 1178,
+  "tho": "```json\n{\"x\": 110, \"y\": 983}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "a.png",
+  "muc_tieu": "nút \"Lưu dòng\"",
+  "khung": [
+   796,
+   518,
+   888,
+   545
+  ],
+  "x": 661.0,
+  "y": 663.0,
+  "trung": false,
+  "trung_neu_thang_1000": true,
+  "giay": 1.8,
+  "token": 1177,
+  "tho": "```json\n{\"x\": 661, \"y\": 663}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "a.png",
+  "muc_tieu": "ô nhập bên phải chữ \"Quy đổi:\"",
+  "khung": [
+   711,
+   521,
+   787,
+   542
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 1.0,
+  "token": 1180,
+  "tho": "```json\n{\"x\": 645, y\": 600}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "a.png",
+  "muc_tieu": "dòng của Vũ Mỹ Nga ngày 2026-12-30 trong bảng bên phải",
+  "khung": [
+   642,
+   267,
+   1172,
+   285
+  ],
+  "x": null,
+  "y": null,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 1.9,
+  "token": 1193,
+  "tho": "```json\n{\"x\": 663, y\": 331}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "a.png",
+  "muc_tieu": "dòng của Đặng Tuấn Nam ngày 2026-12-31 trong bảng bên phải",
+  "khung": [
+   642,
+   187,
+   1172,
+   205
+  ],
+  "x": 661.0,
+  "y": 163.0,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 2.3,
+  "token": 1194,
+  "tho": "```json\n{\"x\": 661, \"y\": 163}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "b.png",
+  "muc_tieu": "nút \"Duyệt\"",
+  "khung": [
+   14,
+   400,
+   84,
+   428
+  ],
+  "x": 40.0,
+  "y": 518.0,
+  "trung": false,
+  "trung_neu_thang_1000": true,
+  "giay": 1.0,
+  "token": 1176,
+  "tho": "```json\n{\"x\": 40, \"y\": 518}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "b.png",
+  "muc_tieu": "nút \"Từ chối\"",
+  "khung": [
+   482,
+   400,
+   561,
+   428
+  ],
+  "x": 425.0,
+  "y": 513.0,
+  "trung": false,
+  "trung_neu_thang_1000": true,
+  "giay": 0.9,
+  "token": 1177,
+  "tho": "```json\n{\"x\": 425, \"y\": 513}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "b.png",
+  "muc_tieu": "nút mũi tên mở danh sách mã lý do khi từ chối",
+  "khung": [
+   458,
+   404,
+   473,
+   423
+  ],
+  "x": 375.0,
+  "y": 513.0,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.9,
+  "token": 1185,
+  "tho": "```json\n{\"x\": 375, \"y\": 513}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "b.png",
+  "muc_tieu": "dòng đơn của Đặng Tuấn Nam nộp ngày 20/12/2026",
+  "khung": [
+   10,
+   69,
+   1170,
+   87
+  ],
+  "x": 498.0,
+  "y": 103.0,
+  "trung": false,
+  "trung_neu_thang_1000": true,
+  "giay": 0.7,
+  "token": 1192,
+  "tho": "```json\n{\"x\": 498, \"y\": 103}\n```"
+ },
+ {
+  "model": "v-pro",
+  "anh": "b.png",
+  "muc_tieu": "tab \"Bảng công\"",
+  "khung": [
+   1,
+   737,
+   87,
+   759
+  ],
+  "x": 30.0,
+  "y": 775.0,
+  "trung": false,
+  "trung_neu_thang_1000": false,
+  "giay": 0.7,
+  "token": 1177,
+  "tho": "```json\n{\"x\": 30, \"y\": 775}\n```"
+ }
+]
