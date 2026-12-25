@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .tools import MAX_IMAGE_BYTES, _exec_timeout, truncate_text
+from .tools import MAX_IMAGE_BYTES, _exec_timeout
 
 if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
@@ -30,12 +30,25 @@ _ACTION_ALLOWED: dict[str, set[str]] = {
     "click": {"type", "mark", "x", "y"},
     "double_click": {"type", "mark", "x", "y"},
     "right_click": {"type", "mark", "x", "y"},
-    "type": {"type", "text"},
+    "type": {"type", "text", "clear"},
     "key": {"type", "keys"},
     "scroll": {"type", "amount", "mark", "x", "y"},
     "wait": {"type", "seconds"},
 }
-_ALL_KEYS = {"type", "mark", "x", "y", "text", "keys", "amount", "seconds"}
+# xdotool type gõ các chữ hoa Latin-1 (À, Ê, Ý...) thành chữ thường; gõ riêng từng chữ này kèm Shift thì đúng.
+_LATIN1_UPPER = re.compile("([\u00c0-\u00d6\u00d8-\u00de])")
+
+
+def _type_args(text: str) -> str:
+    parts = [p for p in _LATIN1_UPPER.split(text) if p]
+    return " ".join(
+        f"key --clearmodifiers shift+U{ord(p):04X}" if _LATIN1_UPPER.fullmatch(p)
+        else f"type {'--args 1 ' if len(parts) > 1 else ''}--clearmodifiers --delay 20 -- {shlex.quote(p)}"
+        for p in parts
+    )
+
+
+_ALL_KEYS = {"type", "mark", "x", "y", "text", "clear", "keys", "amount", "seconds"}
 _BBOX_RE = re.compile(r"^(\d+)x(\d+)\+(\d+)\+(\d+)$")
 _KEYSYM_MAP: dict[str, str] = {
     "up": "Up",
@@ -79,6 +92,7 @@ SCREEN_TOOL: dict[str, Any] = {
                             "x": {"type": "integer", "description": "Tọa độ X (0..1279 pixel màn hình 1280x800); chỉ dùng khi chỗ cần thao tác không có số `mark`."},
                             "y": {"type": "integer", "description": "Tọa độ Y (0..799 pixel màn hình 1280x800); chỉ dùng khi chỗ cần thao tác không có số `mark`."},
                             "text": {"type": "string", "description": "Chuỗi cần gõ (cho type)."},
+                            "clear": {"type": "boolean", "description": "true (cho type): xóa hết chữ cũ trong ô đang chọn rồi mới gõ. Dùng khi ô đã có chữ; không dùng ctrl+a vì nhiều phần mềm không hỗ trợ."},
                             "keys": {"type": "string", "description": "Phím xdotool như ctrl+a, Tab, Return, Enter, Esc, PageDown (cho key)."},
                             "amount": {"type": "integer", "description": "Số nấc cuộn (cho scroll), dương = xuống, tối đa 10."},
                             "seconds": {"type": "number", "description": "Số giây chờ (cho wait), tối đa 5."},
@@ -289,7 +303,9 @@ def _validate_actions(
         elif atype == "type":
             if not isinstance(text := item.get("text"), str) or not text:
                 return None, f"Error (screen): hành động {idx} (type) thiếu chuỗi `text`."
-            parsed.append({"type": "type", "text": text})
+            if not isinstance(clear := item.get("clear") or False, bool):
+                return None, f"Error (screen): hành động {idx} (type) cần `clear` là true hoặc false."
+            parsed.append({"type": "type", "text": text, "clear": clear})
         elif atype == "key":
             if not isinstance(keys := item.get("keys"), str) or not keys.strip():
                 return None, f"Error (screen): hành động {idx} (key) thiếu chuỗi `keys`."
@@ -319,7 +335,8 @@ def _action_detail(act: dict[str, Any]) -> str:
     if t in _CLICK_TYPES:
         return _format_pos(act)
     if t == "type":
-        return repr(truncate_text(act["text"], 32))
+        text = act["text"]
+        return ("(xóa chữ cũ) " if act["clear"] else "") + repr(text if len(text) <= 60 else text[:60] + "…")
     if t == "key":
         return act["keys"]
     if t == "scroll":
@@ -336,7 +353,9 @@ def _action_cmd(idx: int, act: dict[str, Any]) -> str:
     if t == "right_click":
         return f"do_xdo {idx} xdotool mousemove {act['x']} {act['y']} click --clearmodifiers 3 || return 1"
     if t == "type":
-        return f"do_xdo {idx} xdotool type --clearmodifiers --delay 20 -- {shlex.quote(act['text'])} || return 1"
+        # Ctrl+A trong Tk chỉ đưa con trỏ về đầu dòng, không chọn hết chữ.
+        erase = "key --clearmodifiers End shift+Home BackSpace " if act["clear"] else ""
+        return f"do_xdo {idx} xdotool {erase}{_type_args(act['text'])} || return 1"
     if t == "key":
         return f"do_xdo {idx} xdotool key --clearmodifiers -- {' '.join(shlex.quote(k) for k in act['keys'].split())} || return 1"
     if t == "scroll":

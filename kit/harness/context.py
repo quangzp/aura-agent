@@ -25,13 +25,14 @@ def _has_image(msg: dict[str, Any]) -> bool:
 
 
 def drop_old_images(messages: list[dict[str, Any]], keep: int = 2) -> bool:
-    """Replace older image message contents beyond `keep` most recent with `IMAGE_PLACEHOLDER`."""
+    """Drop images beyond the `keep` most recent, keeping their text followed by `IMAGE_PLACEHOLDER`."""
     image_indices = [i for i, msg in enumerate(messages) if _has_image(msg)]
     if len(image_indices) <= keep:
         return False
     cutoff = len(image_indices) - keep if keep > 0 else len(image_indices)
     for i in image_indices[:cutoff]:
-        messages[i]["content"] = IMAGE_PLACEHOLDER
+        texts = [p["text"] for p in messages[i]["content"] if isinstance(p, dict) and p.get("type") == "text"]
+        messages[i]["content"] = "\n".join([*texts, IMAGE_PLACEHOLDER])
     return True
 
 

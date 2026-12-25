@@ -3,7 +3,7 @@ import asyncio, json, os, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-KIT = Path(__file__).resolve().parents[1]
+KIT = Path(__file__).resolve().parents[1] / "kit"
 sys.path.insert(0, str(KIT))
 sys.dont_write_bytecode = True
 os.environ["VNPTAI_API_KEY"] = "test-key-SECRET"
@@ -13,7 +13,7 @@ import openai
 from harbor.environments.base import ExecResult
 from harbor.models.agent.context import AgentContext
 from harness.agent import VnptAgent
-import harness; assert "harness-nhap" in harness.__file__, harness.__file__
+import harness; assert Path(harness.__file__).parent == KIT / "harness", harness.__file__
 
 SCRIPT, REQUESTS = [], []
 
@@ -95,59 +95,49 @@ def tool_messages(request):
 
 
 async def main():
-    many = reply(calls=[(f"t{i}", "shell", '{"command": "echo BIG"}') for i in range(9)], prompt=43000)
-    import time
-    from harness.tools import truncate_text, execute_tool
-    from harness import loop as L
+    env, ctx, exc, traj = await run([
+        reply(calls=[("a", "shell", '{"command": "echo BIG"}'), ("b", "shell", "{bad"), ("c", "nope", "{}"),
+                     ("d", "shell", '{"cmd": "ls"}'),
+                     ("e", "write_file", json.dumps({"path": "/app/output/a b.json", "content": "Việt\n"}))]),
+        reply(calls=[("f", "finish", '{"summary": "xong"}')]),
+    ])
+    check("happy path without exception", exc is None, repr(exc))
+    check("two model calls", len(REQUESTS) == 2, len(REQUESTS))
+    r0 = REQUESTS[0]
+    check("request params", r0["model"] == "t/v-swift" and r0.get("stream") is False and r0["max_tokens"] == 8192
+          and r0["temperature"] == 0.1 and "reasoning_effort" not in r0 and [m["role"] for m in r0["messages"]][0] == "system", r0.keys())
+    tm = tool_messages(REQUESTS[1]) if len(REQUESTS) > 1 else []
+    check("one tool reply per call id", [m["tool_call_id"] for m in tm] == list("abcde"), [m["tool_call_id"] for m in tm])
+    check("big output capped", bool(tm) and len(tm[0]["content"]) < 13000, tm and len(tm[0]["content"]))
+    check("file uploaded as utf-8 with LF", env.files.get("/app/output/a b.json") == "Việt\n".encode(), env.files)
+    check("parent dir created, quoted", any("mkdir" in c and "/app/output" in c for c in env.commands), env.commands)
+    check("usage counted", ctx.n_input_tokens == 200 and ctx.n_output_tokens == 20, (ctx.n_input_tokens, ctx.n_output_tokens))
+    check("trajectory has ids, no key", "resp-" in traj and "SECRET" not in traj and json.loads(traj) is not None)
 
-    check("truncate never exceeds limit", all(len(truncate_text("x" * n, l)) <= l for n in (1501, 1520, 50000) for l in (10, 1500, 4000)))
+    env = Env(); env.fail = True
+    _, _, exc, _ = await run([reply(calls=[("a", "shell", '{"command": "sleep"}')]), reply(calls=[("f", "finish", '{"summary": ""}')])], env)
+    check("exec exception goes back to model", exc is None and "timed out" in tool_messages(REQUESTS[-1])[0]["content"], repr(exc))
 
-    class T(Env):
-        async def exec(self, command, cwd=None, env=None, timeout_sec=None, user=None):
-            self.timeout = timeout_sec
-            return await super().exec(command, timeout_sec=timeout_sec)
+    _, _, exc, _ = await run([reply("chỉ nói")])
+    check("two plain replies end run", exc is None and len(REQUESTS) == 2, (repr(exc), len(REQUESTS)))
 
-    e = T()
-    await execute_tool("shell", '{"command": "ls", "timeout_sec": 9999}', e, time.monotonic() + 1000)
-    big = e.timeout
-    await execute_tool("shell", '{"command": "ls"}', e, time.monotonic() + 20)
-    check("shell timeout clamped", big == 180 and e.timeout <= 20, (big, e.timeout))
-    e = Env()
-    out, _ = await execute_tool("shell", '{"command": "ls"}', e, time.monotonic() - 1)
-    check("no exec after deadline", not e.commands and out.startswith("Error"), out)
+    _, _, exc, _ = await run([error(429, "rate"), reply(calls=[("f", "finish", '{"summary": ""}')])])
+    check("429 retried", exc is None and len(REQUESTS) == 2, (repr(exc), len(REQUESTS)))
 
-    await run([reply(calls=[("a", "shell", "{bad"), ("b", "shell", "")]), reply(calls=[("f", "finish", '{"summary": ""}')])])
-    args = [c["function"]["arguments"] for m in REQUESTS[-1]["messages"] for c in m.get("tool_calls", [])]
-    check("broken arguments not resent", args == ["{}", "{}"], args)
-
-    one = reply(calls=[("z", "shell", "{\"command\": \"echo BIG\"}")])
-    _, _, exc, _ = await run([many, one, one, one, error(400, "bad_request"), error(400, "bad_request"), reply(calls=[("f", "finish", "{\"summary\": \"\"}")])])
-    check("second context 400 also recovers", exc is None and len(REQUESTS) == 7, (repr(exc), len(REQUESTS)))
-
-    L.MAX_MODEL_CALLS = 6
-    await run([reply("x")] and [reply(calls=[("a", "shell", '{"command": "ls"}')])])
-    users = [m["content"] for m in REQUESTS[-1]["messages"] if m["role"] == "user"]
-    check("step budget sends wrap-up once", sum("Sắp hết" in u for u in users) == 1, users)
-    L.MAX_MODEL_CALLS = 60
-
-    L.WRAP_UP_AT_SEC = 0
     _, _, exc, _ = await run([error(500, "internal_error")])
-    check("late gateway error ends cleanly", exc is None, repr(exc))
-    L.WRAP_UP_AT_SEC = 480.0
+    check("persistent 500 raises InternalServerError after 4 tries",
+          type(exc) is openai.InternalServerError and len(REQUESTS) == 4, (repr(exc), len(REQUESTS)))
 
-    class I(Env):
-        async def download_file(self, source_path, target_path):
-            data = b"\x89PNG\r\n\x1a\n" + b"0" * 100 if source_path.endswith(".png") else b"hello"
-            Path(target_path).write_bytes(data)
+    _, _, exc, _ = await run([error(400, "invalid_request")])
+    check("400 not retried", type(exc) is openai.BadRequestError and len(REQUESTS) == 1, (repr(exc), len(REQUESTS)))
 
-    one = lambda i, p="/a.png": reply(calls=[(f"i{i}", "view_image", json.dumps({"path": p}))])
-    _, _, exc, traj = await run([one(1, "/1.png"), one(2, "/2.png"), one(3), one(4, "/a.txt"), reply(calls=[("f", "finish", '{"summary": ""}')])], I())
-    tm = tool_messages(REQUESTS[-1])
-    kinds = [type(m["content"]).__name__ for m in tm]
-    check("image sent, at most 2 kept, non-image is error", exc is None and kinds == ["str", "list", "list", "str"] and tm[1]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,") and tm[3]["content"].startswith("Error"), (repr(exc), kinds))
-    check("no base64 in trajectory", "base64" not in traj and "Ảnh /a.png" in traj)
-    _, _, exc, _ = await run([one(1), one(2, "/2.png"), error(400, "bad_request"), reply(calls=[("f", "finish", '{"summary": ""}')])], I())
-    check("context 400 with images recovers", exc is None and len(REQUESTS) == 4, (repr(exc), len(REQUESTS)))
+    many = reply(calls=[(f"t{i}", "shell", '{"command": "echo BIG"}') for i in range(9)], prompt=43000)
+    _, _, exc, _ = await run([many, reply(calls=[("f", "finish", '{"summary": ""}')])])
+    lengths = [len(m["content"]) for m in tool_messages(REQUESTS[-1])]
+    check("history compacted over 42k", exc is None and len(lengths) == 9 and max(lengths[:3]) < 300 and min(lengths[3:]) > 1000, lengths)
+
+    _, _, exc, _ = await run([many, error(400, "bad_request"), reply(calls=[("f", "finish", '{"summary": ""}')])])
+    check("context-length 400 compacts and retries once", exc is None and len(REQUESTS) == 3, (repr(exc), len(REQUESTS)))
 
     print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
 

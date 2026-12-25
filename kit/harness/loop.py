@@ -10,7 +10,8 @@ from openai import AsyncOpenAI
 
 from .context import compact_history, drop_old_images
 from .llm import create_completion
-from .prompts import NUDGE_NO_TOOL, SYSTEM_PROMPT, WRAP_UP_PROMPT
+from .prompts import NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_PROMPT, SYSTEM_PROMPT, WRAP_UP_PROMPT
+from .screen import SCREEN_TOOL, ScreenState
 from .tools import TOOLS, execute_tool
 from .trajectory import TrajectoryLogger
 from .verify import check, format_problems, snapshot
@@ -58,8 +59,12 @@ async def run_loop(
     """Drive the LLM tool loop until `finish`, second consecutive no-tool reply, or budget limits."""
     started = time.monotonic()
     deadline = started + TASK_BUDGET_SEC
+    has_screen = "DISPLAY=:" in instruction or "xdotool" in instruction
+    base_system = f"{SYSTEM_PROMPT}{SCREEN_PROMPT}" if has_screen else SYSTEM_PROMPT
+    tools = [*TOOLS, SCREEN_TOOL] if has_screen else TOOLS
+    screen_state = ScreenState() if has_screen else None
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": base_system},
         {"role": "user", "content": instruction},
     ]
     last_prompt = consecutive_no_tools = verify_blocks = 0
@@ -69,6 +74,7 @@ async def run_loop(
     notes: list[str] = []
     prev_step: tuple[list[tuple[str, str]], list[Any], list[dict[str, Any]]] | None = None
 
+    completed = False
     try:
         input_snapshot = await snapshot(environment, deadline)
         for step in range(1, MAX_MODEL_CALLS + 1):
@@ -87,7 +93,7 @@ async def run_loop(
 
             try:
                 response = await create_completion(
-                    client, model=model, messages=messages, tools=TOOLS, deadline=deadline
+                    client, model=model, messages=messages, tools=tools, deadline=deadline
                 )
             except openai.APIError:
                 if time.monotonic() - started >= WRAP_UP_AT_SEC:
@@ -156,22 +162,28 @@ async def run_loop(
                         doc_cache=doc_cache,
                         doc_counts=doc_counts,
                         notes=notes,
+                        screen_state=screen_state,
                     )
                     if len(notes) > prev_notes:
                         messages[0]["content"] = (
-                            SYSTEM_PROMPT + "\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes)
+                            base_system + "\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes)
                         )
                     if (
                         name == "finish"
                         and done
-                        and verify_blocks < MAX_VERIFY_BLOCKS
                         and not wrap_up_sent
                         and time.monotonic() - started < WRAP_UP_AT_SEC
                         and step < MAX_MODEL_CALLS - 4
                     ):
-                        if problems := await check(environment, input_snapshot, instruction, deadline):
+                        if verify_blocks < MAX_VERIFY_BLOCKS and (
+                            problems := await check(environment, input_snapshot, instruction, deadline)
+                        ):
                             verify_blocks += 1
                             output = format_problems(problems)
+                            done = False
+                        elif screen_state is not None and not screen_state.finish_checked:
+                            screen_state.finish_checked = True
+                            output = SCREEN_FINISH_CHECK
                             done = False
                 tool_msg: dict[str, Any] = {"role": "tool", "tool_call_id": tc_id, "content": output}
                 messages.append(tool_msg)
@@ -201,6 +213,12 @@ async def run_loop(
             trajectory.record_tool_results(tool_results, elapsed_sec=time.monotonic() - started)
             if finished:
                 break
+        completed = True
     finally:
         context.n_input_tokens = trajectory.total_input_tokens
         context.n_output_tokens = trajectory.total_output_tokens
+        try:
+            trajectory.close()
+        except Exception:
+            if completed:
+                raise

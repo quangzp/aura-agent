@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
     from openai import AsyncOpenAI
 
+    from .screen import ScreenState
     from .trajectory import TrajectoryLogger
 
 SHELL_OUTPUT_LIMIT = 8000
@@ -256,6 +257,7 @@ async def execute_tool(
     doc_cache: dict[tuple[str, int], str] | None = None,
     doc_counts: dict[str, int] | None = None,
     notes: list[str] | None = None,
+    screen_state: ScreenState | None = None,
 ) -> tuple[str | list[dict[str, Any]], bool]:
     """Parse and run a tool call; return `(output, finished)` without crashing on bad inputs or exec errors."""
     if name != "finish" and time.monotonic() >= deadline:
@@ -290,9 +292,14 @@ async def execute_tool(
             )
         if name == "note":
             return _note(args, notes if notes is not None else [])
+        if name == "screen" and screen_state is not None:
+            from .screen import run_screen
+
+            return await run_screen(args, environment, deadline, screen_state)
         if name == "finish":
             return _finish(args)
-        return f"Error: không có tool {name!r}; chỉ dùng shell, write_file, view_image, read_document, note, finish.", False
+        avail = "shell, write_file, view_image, read_document, note, finish" + (", screen" if screen_state is not None else "")
+        return f"Error: không có tool {name!r}; chỉ dùng {avail}.", False
     except asyncio.CancelledError:
         raise
     except Exception as exc:

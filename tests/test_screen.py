@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "kit"))
 
 from harness import loop, prompts, tools, trajectory
 from harness.screen import SCREEN_TOOL, ScreenState, run_screen
@@ -329,7 +329,38 @@ def test_trajectory_retry_giveup_and_close() -> None:
     print("PASS: trajectory_retry_giveup_and_close")
 
 
+def test_type_clear() -> None:
+    env = FakeEnv(lambda _c, _t: SimpleNamespace(return_code=0, stdout="__SCR__\t1\tCHANGED\t10x10+1+1\n", stderr=""))
+    out, _ = asyncio.run(run_screen({"actions": [{"type": "type", "text": "mới", "clear": True}]}, env, DEADLINE, ScreenState(checked=True)))
+    script = shlex.split(env.commands[-1])[2]
+    assert "xdotool key --clearmodifiers End shift+Home BackSpace type --clearmodifiers --delay 20 -- mới" in script or "BackSpace type --clearmodifiers --delay 20 -- 'mới'" in script
+    assert "(xóa chữ cũ) 'mới'" in out[0]["text"]
+    asyncio.run(run_screen({"actions": [{"type": "type", "text": "NHÀ Ế"}]}, env, DEADLINE, ScreenState(checked=True)))
+    script = shlex.split(env.commands[-1])[2]
+    assert "xdotool type --args 1 --clearmodifiers --delay 20 -- NH key --clearmodifiers shift+U00C0 type --args 1 --clearmodifiers --delay 20 -- ' Ế' ||" in script
+    bad, _ = asyncio.run(run_screen({"actions": [{"type": "type", "text": "a", "clear": "x"}]}, env, DEADLINE, ScreenState(checked=True)))
+    assert bad == "Error (screen): hành động 1 (type) cần `clear` là true hoặc false."
+    print("PASS: type_clear")
+
+
+def test_old_images_keep_text() -> None:
+    from harness.context import IMAGE_PLACEHOLDER, drop_old_images
+
+    def msg(text: str) -> dict:
+        return {"role": "tool", "tool_call_id": text, "content": [
+            {"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}
+
+    msgs = [msg("1. click #22 (1075,84): màn hình đổi"), msg("b"), msg("c")]
+    assert drop_old_images(msgs, keep=2) is True
+    assert msgs[0]["content"] == f"1. click #22 (1075,84): màn hình đổi\n{IMAGE_PLACEHOLDER}"
+    assert isinstance(msgs[1]["content"], list) and isinstance(msgs[2]["content"], list)
+    assert drop_old_images(msgs, keep=2) is False
+    print("PASS: old_images_keep_text")
+
+
 if __name__ == "__main__":
+    test_old_images_keep_text()
+    test_type_clear()
     test_validation_runs_nothing()
     test_batch_and_parsing()
     test_dead_clicks()

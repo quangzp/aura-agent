@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,9 @@ from .tools import truncate_text
 TRAJECTORY_RESULT_LIMIT = 4000
 
 
-def _write_atomic(path: Path, payload: dict[str, Any]) -> None:
+def _write_atomic(
+    path: Path, payload: dict[str, Any], *, retry_sec: float = 1.0, raise_on_busy: bool = False
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=False, indent=2)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".traj_", suffix=".tmp")
@@ -20,7 +23,20 @@ def _write_atomic(path: Path, payload: dict[str, Any]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-        os.replace(tmp_path, path)
+        deadline, delay, waited = time.monotonic() + retry_sec, 0.05, 0.0
+        while True:
+            try:
+                os.replace(tmp_path, path)
+                break
+            except PermissionError:
+                rem = min(deadline - time.monotonic(), retry_sec - waited)
+                if rem <= 1e-6:
+                    if raise_on_busy:
+                        raise
+                    return tmp_path.unlink(missing_ok=True)
+                step = min(delay, rem)
+                time.sleep(step)
+                waited, delay = waited + step, min(delay * 2, 0.2)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
@@ -46,7 +62,7 @@ class TrajectoryLogger:
         self.total_input_tokens = 0
         self.total_output_tokens = 0
 
-    def _save(self) -> None:
+    def _save(self, *, retry_sec: float = 1.0, raise_on_busy: bool = False) -> None:
         _write_atomic(
             self.path,
             {
@@ -56,7 +72,12 @@ class TrajectoryLogger:
                 "total_output_tokens": self.total_output_tokens,
                 "steps": self.steps,
             },
+            retry_sec=retry_sec,
+            raise_on_busy=raise_on_busy,
         )
+
+    def close(self) -> None:
+        self._save(retry_sec=10.0, raise_on_busy=True)
 
     def record_response(
         self, *, step: int, model: str, response: Any, tool_calls: list[dict[str, Any]], elapsed_sec: float

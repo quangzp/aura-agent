@@ -1,21 +1,19 @@
 # Thiết kế harness, Track 2 VNPT AI Hackathon 2026
 
-Cập nhật 25/12/2026, viết theo code đang có (commit `670fd14`).
+Cập nhật 25/12/2026, viết theo code trong `kit/harness/`.
 
 ## 1. Tình trạng hiện tại
 
-Đang có hai bản:
+Chỉ còn một bản harness, nằm ở `kit/harness/`. Bản nháp đã được tích hợp ngày 25/12.
 
-| | Harness chính | Bản nháp |
+| | Bản đã nộp `b0001` | Bản hiện tại |
 |---|---|---|
-| Thư mục | `kit/harness/` | `harness-nhap/harness/` |
-| Commit | `a8beb02` | `670fd14` |
-| Đã dùng cho | batch `b0001`, đủ 100 bài, được **53 điểm** | chạy thử 4 bài màn hình, mỗi bài một lần |
+| Commit | `a8beb02` | commit "Tích hợp" ngày 25/12 |
+| Kết quả | đủ 100 bài, được **53 điểm** | mới thử 7 bài màn hình và 1 bài mẫu, **chưa chạy batch nào** |
 | Tool `screen` | không có | có |
 | Kiểm lại màn hình trước khi kết thúc | không có | có |
-| Ghi nhật ký khi tệp đang bị chương trình khác giữ | lỗi, làm hỏng 2 bài ở `b0001` | thử lại rồi mới báo lỗi |
-
-Các phần còn lại của hai bản giống hệt nhau. Bản nháp **chưa được đưa vào `kit/harness/`**. Phần nào chỉ có ở bản nháp được ghi **[nháp]**.
+| Khi bỏ ảnh cũ khỏi lịch sử | mất cả dòng chữ đi kèm | giữ lại dòng chữ |
+| Ghi nhật ký khi tệp đang bị chương trình khác giữ | lỗi, làm hỏng 2 bài | thử lại rồi mới báo lỗi |
 
 Số đo từ `b0001` (100 bài, 1 lượt):
 
@@ -41,28 +39,134 @@ Vòng 2 quyết định thứ hạng, chấm trên đề ẩn: chính xác 70%, 
 
 ## 3. Luồng chạy
 
-```
-đề bài
-  |
-  v
-chụp dấu vân tay (sha1) các tệp trong /app/files, ghi tên sheet của tệp .xlsx
-  |
-  v
-+--> rút gọn lịch sử nếu cần --> gọi v-swift --> chạy tool --> ghi trajectory.json --+
-|                                                                                   |
-+-----------------------------------------------------------------------------------+
-  |
-  v  model gọi finish
-kiểm tra tệp bằng code ---- có vấn đề ----> trả lỗi về cho model sửa (tối đa 2 lần)
-  |
-  v
-[nháp] bài màn hình: bắt xem lại màn hình một lần rồi mới cho kết thúc
-  |
-  v
-kết thúc
+Có ba bên tham gia:
+
+- **Model** (`v-swift`, ở máy chủ VNPT): đọc và quyết định bước tiếp theo. Nó không tự chạy được gì.
+- **Harness** (code của đội, chạy ngoài container): nhận yêu cầu của model, chạy giúp, gửi kết quả lại.
+- **Container** (Docker của bài): nơi có tệp và phần mềm, mọi lệnh đều chạy ở đây.
+
+### 3.1. Harness có những khả năng gì
+
+Bên trái là việc agent cần làm, ở giữa là tool nó gọi, bên phải là thứ thật sự chạy bên dưới.
+
+```mermaid
+flowchart TD
+    subgraph G1["1. Đọc hiểu"]
+        direction LR
+        A1["Đọc PDF, bản scan"] --> T1["read_document"] --> U1["pdftotext, trang scan<br/>thì v-swift chép chữ"]
+        A2["Xem ảnh"] --> T2["view_image"] --> U2["gửi ảnh cho v-swift nhìn"]
+        A3["Đọc Excel, Word,<br/>CSV, email"] --> T3["shell"] --> U3["bash, python<br/>trong container"]
+    end
+    subgraph G2["2. Ghi nhớ"]
+        direction LR
+        B1["Giữ quy định, số, mã"] --> T4["note"] --> U4["sổ ghi chú, luôn<br/>gửi kèm cho model"]
+    end
+    subgraph G3["3. Làm"]
+        direction LR
+        C1["Tính toán, lọc,<br/>sửa Excel"] --> T5["shell"] --> U5["bash, python<br/>trong container"]
+        C2["Tạo tệp kết quả"] --> T6["write_file"] --> U6["ghi tệp vào container"]
+        C3["Bấm, gõ trong<br/>phần mềm"] --> T7["screen"] --> U7["đánh số ô, dùng<br/>xdotool bấm và gõ"]
+        C4["Thao tác trang web<br/>của bài"] -.-> T8["shell<br/>chưa có tool riêng"] -.-> U8["model tự viết<br/>lệnh gọi HTTP"]
+    end
+    subgraph G4["4. Kiểm tra"]
+        direction LR
+        D1["Báo xong"] --> T9["finish"] --> U9["code kiểm tra tệp, bài màn<br/>hình thì bắt xem lại"]
+    end
+    G1 --> G2 --> G3 --> G4
 ```
 
-Vòng lặp dừng khi `finish` được chấp nhận, khi model trả lời hai lần liền mà không gọi tool, hoặc khi hết giờ hay hết bước.
+Bốn giai đoạn là thứ tự được dặn trong hướng dẫn, không phải code ép buộc. Model tự chọn tool ở mỗi bước và có thể quay lại giai đoạn trước.
+
+**Những việc harness tự làm, model không cần gọi:**
+
+| Lúc nào | Harness tự làm |
+|---|---|
+| Trước khi bắt đầu | ghi dấu vân tay tệp gốc để sau này biết có bị sửa không |
+| Trước mỗi lần gọi model | bỏ ảnh cũ, rút gọn kết quả cũ khi quá dài |
+| Khi gateway lỗi hoặc hết lượt | chờ rồi gọi lại |
+| Khi model lặp y hệt một lệnh | xóa bước lặp, nhắc đổi cách |
+| Khi bấm hụt nhiều lần cùng chỗ | từ chối bấm tiếp, gửi ảnh mới |
+| Khi sắp hết giờ (giây 480) | nhắc ghi kết quả ngay |
+| Sau mỗi bước | ghi nhật ký |
+
+**Chưa làm được:** không có tool riêng cho 11 bài giao diện web, không tự biết nội dung đáp án đúng hay sai, không dùng `v-pro` hay `v-flash` để hỗ trợ khi kẹt.
+
+### 3.2. Toàn bộ một bài
+
+```mermaid
+flowchart TD
+    A["Chuẩn bị<br/>ghi dấu vân tay các tệp gốc"] --> B["Rút gọn lịch sử nếu quá dài"]
+    B --> C["Gọi model v-swift<br/>gửi lịch sử + danh sách tool"]
+    C --> D{"Model có<br/>gọi tool không?"}
+    D -- "không" --> E["Nhắc gọi tool<br/>lần 2 liên tiếp thì dừng"]
+    E --> B
+    D -- "có" --> F["Harness chạy tool<br/>ghi trajectory.json"]
+    F --> G{"Tool đó là<br/>finish?"}
+    G -- "không" --> B
+    G -- "có" --> H{"Tệp kết quả<br/>có lỗi?"}
+    H -- "có, tối đa 2 lần" --> I["Trả danh sách lỗi<br/>cho model sửa"]
+    I --> B
+    H -- "không" --> J{"Bài màn hình và<br/>chưa xem lại?"}
+    J -- "có, 1 lần" --> K["Bắt model xem lại<br/>màn hình"]
+    K --> B
+    J -- "không" --> L(["Kết thúc"])
+```
+
+Vòng lặp cũng dừng khi hết giờ, hết 90 bước, hoặc model hai lần liền trả lời mà không gọi tool. Từ giây 480 hoặc bước 86, harness nhắc model ghi kết quả ngay và bỏ qua hai bước kiểm tra sau `finish`.
+
+### 3.3. Agent gọi tool như thế nào
+
+Model không chạy lệnh. Nó chỉ trả về **tên tool và tham số**, harness đọc rồi làm thay:
+
+```mermaid
+sequenceDiagram
+    participant M as Model (v-swift)
+    participant H as Harness
+    participant C as Container
+    loop Tối đa 90 bước
+        H->>M: Lịch sử + danh sách tool
+        M->>H: Gọi tool X với tham số Y
+        alt Tham số sai
+            H->>M: Báo lỗi để model sửa
+        else Tham số đúng
+            H->>C: Chạy lệnh
+            C->>H: Kết quả
+            H->>H: Cắt bớt nếu quá dài, ghi nhật ký
+            H->>M: Kết quả của tool
+        end
+    end
+    M->>H: finish
+    H->>C: Kiểm tra tệp kết quả
+    C->>H: Ổn
+    H->>H: Kết thúc
+```
+
+Một lượt model có thể gọi nhiều tool. Harness chạy lần lượt từng cái theo thứ tự.
+
+### 3.4. Ví dụ thật: bài duyệt chi quỹ
+
+Trích từ lần chạy `d2.duyet-chi-quy.s0100` (22 bước, 238 giây):
+
+| Bước | Model yêu cầu | Harness làm | Model nhận lại |
+|---|---|---|---|
+| 1 | `read_document(quy_che_chi_tien_mat.pdf)` | lấy chữ từ PDF | nội dung quy chế |
+| 2 | `note("Hạn mức 1 phiếu = 15.000.000 đ ...")` | ghi vào sổ, gắn vào hướng dẫn | đã ghi |
+| 3 | `screen(actions=[])` | chụp màn hình, đánh số từng ô | ảnh có số |
+| 5 | `screen(click, mark=17)` | đổi số 17 thành tọa độ (49, 86) rồi bấm | "màn hình đổi" + ảnh mới |
+| 10 | `screen(click, mark=22)` | đổi số 22 thành tọa độ (1075, 84) rồi bấm | "màn hình đổi" + ảnh mới |
+| 19 | `write_file(answer.json)` | ghi tệp vào container | đã ghi 50 byte |
+| 20 | `finish(...)` | kiểm tra tệp: ổn; bài màn hình nên giữ lại | "hãy xem lại màn hình" |
+| 21 | `screen(actions=[])` | chụp màn hình | ảnh có số |
+| 22 | `finish(...)` | chấp nhận | kết thúc |
+
+### 3.5. Mỗi tool đi tới đâu
+
+| Tool | Chạy ở đâu |
+|---|---|
+| `shell`, `write_file`, `view_image`, `screen` | trong container |
+| `read_document` | lấy chữ trong container; trang scan thì harness gọi thêm `v-swift` để chép chữ |
+| `note` | trong harness, không vào container |
+| `finish` | harness chạy script kiểm tra trong container rồi quyết định |
 
 ## 4. Các tool
 
@@ -74,7 +178,7 @@ Vòng lặp dừng khi `finish` được chấp nhận, khi model trả lời ha
 | `read_document` | đọc một tệp PDF hoặc mọi PDF trong thư mục, kể cả bản scan | xem mục 4.1 |
 | `note` | sổ ghi chú, luôn nằm trong system prompt nên không bị rút gọn | 6.000 ký tự |
 | `finish` | báo xong, kích hoạt kiểm tra ở mục 7 | |
-| `screen` **[nháp]** | thao tác phần mềm trên màn hình X11 | chỉ bật cho bài màn hình, xem mục 4.2 |
+| `screen` | thao tác phần mềm trên màn hình X11 | chỉ bật cho bài màn hình, xem mục 4.2 |
 
 DOCX và XLSX không có tool riêng: model tự viết script đọc qua `shell`.
 
@@ -88,7 +192,7 @@ DOCX và XLSX không có tool riêng: model tự viết script đọc qua `shell
 
 Trang đọc rồi được nhớ lại, không đọc hai lần. Trang không đọc được thì ghi rõ `[chưa đọc được]`, không để model đoán.
 
-### 4.2. `screen` [nháp]
+### 4.2. `screen`
 
 Bật khi đề bài có `DISPLAY=:` hoặc `xdotool` (12/100 bài public).
 
@@ -99,6 +203,11 @@ Bên dưới chỉ dùng `xdotool` và ImageMagick có sẵn trong image của B
 3. So ảnh trước và sau, báo cho model màn hình có đổi không và đổi ở vùng nào.
 4. Tìm các ô chữ, nút, ô nhập trên ảnh, đóng khung và **đánh số**, phóng ảnh to 2 lần rồi gửi cho model.
 5. Model chọn số (`mark`), code đổi số thành tọa độ giữa ô để bấm. Tọa độ `x, y` chỉ dùng cho chỗ không có số.
+
+Hai chỗ `xdotool` làm sai mà harness đã xử lý, thử trên ô nhập Tk trong image của BTC:
+
+- `Ctrl+A` không chọn hết chữ trong ô, nên gõ lại sẽ dính chữ cũ với chữ mới. `type` có thêm `clear: true` để xóa sạch ô rồi mới gõ.
+- `xdotool type` gõ các chữ hoa `À, Ê, Ý`... thành chữ thường. Harness gõ riêng những chữ này kèm phím Shift.
 
 Phần chống lặp lỗi:
 
@@ -114,7 +223,8 @@ Lý do chọn cách đánh số, đo trên 10 mục tiêu ở 2 ảnh chụp c�
 | `v-swift` đoán tọa độ, có phóng to | 3/10 |
 | `v-pro` đoán tọa độ, có phóng to | 7/10 |
 | `v-flash` đoán tọa độ, có phóng to | 7/10 |
-| **`v-swift` chọn số** | **9/10** (trượt mũi tên nhỏ của ô chọn) |
+| **`v-swift` chọn số** | **9/10** ở lần đo đầu, **7/10** ở lần đo thứ hai |
+| **`v-flash` chọn số** | **10/10** (đo một lần) |
 
 Đổi lại, mỗi ảnh tốn khoảng 4.200 token thay vì 1.200.
 
@@ -124,7 +234,7 @@ Lý do chọn cách đánh số, đo trên 10 mục tiêu ở 2 ảnh chụp c�
 |---|---|---|
 | Số bài public | 12 | 11 |
 | Nhận biết | `DISPLAY=:99`, `xdotool` | `/app/.gui_token`, `http://gui.local:8000` |
-| Hỗ trợ hiện tại | tool `screen` **[nháp]** | **chưa có tool riêng**, model tự gọi HTTP bằng `shell` và xem ảnh bằng `view_image` |
+| Hỗ trợ hiện tại | tool `screen` | **chưa có tool riêng**, model tự gọi HTTP bằng `shell` và xem ảnh bằng `view_image` |
 
 11 bài qua HTTP gồm: `d1.duyet-phieu-chi-gui` (3), `d5.cap-nhat-thong-tin-khach` (2), `d5.chon-nha-cung-cap` (2), `d6.duyet-nghi-phep` (2), `d6.han-muc-cong-no` (2).
 
@@ -134,13 +244,13 @@ Mọi lời gọi đều dùng `v-swift`, kể cả chép chữ từ bản scan.
 
 - Vòng lặp chính: `temperature` 0.1, `max_tokens` 8192. Chép chữ: `temperature` 0.
 - Biến `HARNESS_MODEL` đổi được model khi chạy thử để so sánh, không dùng khi nộp.
-- `v-pro` và `v-flash` chưa được dùng trong harness.
+- `v-pro` và `v-flash` chưa được dùng trong harness. Đang thử `v-flash` cho riêng bài màn hình.
 
 ## 6. Ngữ cảnh, thời gian, lỗi
 
 **Ngữ cảnh**
 
-- Chỉ giữ 2 ảnh gần nhất.
+- Chỉ giữ 2 ảnh gần nhất. Ảnh cũ hơn bị bỏ, dòng chữ đi kèm (đã bấm gì, màn hình đổi ở đâu) được giữ lại.
 - Khi prompt vượt 24.000 token: rút gọn kết quả tool cũ, giữ nguyên 6 kết quả gần nhất và 4 kết quả `read_document` gần nhất. Tham số tool cũ dài hơn 1.000 ký tự cũng được rút gọn.
 - Khi gateway báo quá dài: cắt mạnh hơn rồi gọi lại, tối đa 3 lần.
 - Cặp `tool_calls` và `tool` luôn được giữ đi cùng nhau.
@@ -181,13 +291,13 @@ Có vấn đề thì trả về cho model, tối đa 2 lần. Nếu đề thực
 
 Phần này chỉ bắt lỗi hình thức. Nó **không biết nội dung đúng hay sai**.
 
-**[nháp]** Với bài màn hình, lần `finish` đầu tiên bị giữ lại một lần để model xem lại màn hình. Ở 4 bài đã thử, model đều đã làm đúng từ trước, nên chưa biết bước này có cứu được bài sai không.
+Với bài màn hình, lần `finish` đầu tiên bị giữ lại một lần để model xem lại màn hình. Ở 4 bài đã thử, model đều đã làm đúng từ trước, nên chưa biết bước này có cứu được bài sai không.
 
 ## 8. Nhật ký
 
 `trajectory.json` được ghi lại sau mỗi bước: model, mã phản hồi, nội dung, lời gọi tool, kết quả (cắt còn 4.000 ký tự), token, thời gian. Các lần gọi phụ để chép chữ nằm trong `sub_calls`. Không ghi ảnh và không ghi API key.
 
-**[nháp]** Khi tệp đang bị chương trình khác giữ: chờ tối đa 1 giây rồi bỏ qua lần ghi đó. Lần ghi cuối chờ tối đa 10 giây và báo lỗi nếu vẫn không ghi được.
+Khi tệp đang bị chương trình khác giữ: chờ tối đa 1 giây rồi bỏ qua lần ghi đó. Lần ghi cuối chờ tối đa 10 giây và báo lỗi nếu vẫn không ghi được.
 
 ## 9. Cấu trúc code
 
@@ -202,11 +312,11 @@ Phần này chỉ bắt lỗi hình thức. Nó **không biết nội dung đún
 | `documents.py` | `read_document` |
 | `verify.py` | kiểm tra tệp trước khi kết thúc |
 | `trajectory.py` | nhật ký |
-| `screen.py` **[nháp]** | tool `screen` |
+| `screen.py` | tool `screen` |
 
-Kiểm tra nằm ở `harness-nhap/tests/`: `test_a` đến `test_d` (45 bài) và `test_screen` (7 nhóm). Tất cả đều qua ngày 25/12. Nên chạy từng bộ một vì chạy cùng lúc dễ hết bộ nhớ máy.
+Kiểm tra nằm ở `tests/`: `test_a` đến `test_d` (45 bài) và `test_screen` (9 nhóm). Script và số liệu đo độ chính xác khi bấm nằm ở `do-dac/`. Tất cả đều qua ngày 25/12. Nên chạy từng bộ một vì chạy cùng lúc dễ hết bộ nhớ máy.
 
-## 10. Kết quả thử bản nháp trên bài màn hình
+## 10. Kết quả thử trên bài màn hình
 
 | Bài | Thời gian | Kết quả lưu trong phần mềm |
 |---|---|---|
@@ -214,8 +324,13 @@ Kiểm tra nằm ở `harness-nhap/tests/`: `test_a` đến `test_d` (45 bài) v
 | `d2.duyet-don-nghi-phep.s0100` | 260 giây | khớp lời giải của muse |
 | `d4.xem-hop-dong.s0100` | 47 giây | đúng 3/3 trường so với tài liệu gốc |
 | `d4.xem-bao-cao.s0100` | 255 giây | đúng 3/3 trường so với tài liệu gốc |
+| `d4.doi-chieu-nhap-kho.s0102` | 73 giây | đúng 3/3 trường so với tài liệu gốc |
+| `d4.xem-tim-hoa-don.s0100` | 256 giây | đúng 4/4 trường so với ảnh gốc |
+| `d4.xem-tim-hoa-don.s0103` | 161 giây | đúng 4/4 trường, riêng tên cửa hàng bị gõ `NHà` thay vì `NHÀ` |
 
-Đây là tự đối chiếu, không phải điểm của BTC. 8 bài màn hình còn lại chưa thử.
+Đây là tự đối chiếu, không phải điểm của BTC. 5 bài màn hình còn lại chưa thử. Bốn bài đầu chạy trước khi tích hợp. Lỗi gõ chữ hoa được sửa sau các lần chạy này và mới thử trên ô nhập riêng, chưa chạy lại cả bài.
+
+Bài mẫu có bộ chấm `d4.tong-tien-hoa-don.s0008` đạt 1.0 (12 giây).
 
 ## 11. Điểm yếu đã biết
 
@@ -225,10 +340,11 @@ Kiểm tra nằm ở `harness-nhap/tests/`: `test_a` đến `test_d` (45 bài) v
 - Chưa đo độ ổn định: chưa chạy lặp 3 lượt trên tập bài public.
 - Token còn cao, trung bình 565 nghìn token đầu vào mỗi bài.
 - `screen` hay trượt nút rất nhỏ như mũi tên của ô chọn, và mới thử trên vài phần mềm.
+- Nhiều thao tác trong một nhóm dùng chung một ảnh. Thao tác trước làm đổi bố cục thì số ô của thao tác sau có thể sai; hiện chỉ dặn trong prompt.
 
 ## 12. Việc tiếp theo
 
-1. Soát lại code bản nháp, đưa vào `kit/harness/`, chạy batch `b0002` đủ 100 bài.
+1. Chạy batch `b0002` đủ 100 bài bằng bản hiện tại.
 2. Tìm nguyên nhân và sửa nhóm `d3`.
 3. Làm tool cho 11 bài giao diện qua HTTP, dùng lại cách đánh số ô.
 4. Đo độ ổn định 3 lượt và giảm token.

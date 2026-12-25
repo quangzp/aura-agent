@@ -3,7 +3,7 @@ import asyncio, json, os, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-KIT = Path(__file__).resolve().parents[1]
+KIT = Path(__file__).resolve().parents[1] / "kit"
 sys.path.insert(0, str(KIT))
 sys.dont_write_bytecode = True
 os.environ["VNPTAI_API_KEY"] = "test-key-SECRET"
@@ -13,7 +13,7 @@ import openai
 from harbor.environments.base import ExecResult
 from harbor.models.agent.context import AgentContext
 from harness.agent import VnptAgent
-import harness; assert "harness-nhap" in harness.__file__, harness.__file__
+import harness; assert Path(harness.__file__).parent == KIT / "harness", harness.__file__
 
 SCRIPT, REQUESTS = [], []
 
