@@ -9,7 +9,7 @@ Chỉ còn một bản harness, nằm ở `kit/harness/`. Bản nháp đã đư�
 | | Bản đã nộp `b0001` | Bản hiện tại |
 |---|---|---|
 | Commit | `a8beb02` | commit "Tích hợp" ngày 25/12 |
-| Kết quả | đủ 100 bài, được **53 điểm** | mới thử 7 bài màn hình và 1 bài mẫu, **chưa chạy batch nào** |
+| Kết quả | đủ 100 bài, được **53 điểm** | mới thử đủ 12 bài màn hình và 1 bài mẫu, **chưa chạy batch nào** |
 | Tool `screen` | không có | có |
 | Kiểm lại màn hình trước khi kết thúc | không có | có |
 | Khi bỏ ảnh cũ khỏi lịch sử | mất cả dòng chữ đi kèm | giữ lại dòng chữ |
@@ -41,7 +41,7 @@ Vòng 2 quyết định thứ hạng, chấm trên đề ẩn: chính xác 70%, 
 
 Có ba bên tham gia:
 
-- **Model** (`v-swift`, ở máy chủ VNPT): đọc và quyết định bước tiếp theo. Nó không tự chạy được gì.
+- **Model** (`v-swift`, riêng bài màn hình là `v-flash`; ở máy chủ VNPT): đọc và quyết định bước tiếp theo. Nó không tự chạy được gì.
 - **Harness** (code của đội, chạy ngoài container): nhận yêu cầu của model, chạy giúp, gửi kết quả lại.
 - **Container** (Docker của bài): nơi có tệp và phần mềm, mọi lệnh đều chạy ở đây.
 
@@ -54,7 +54,7 @@ flowchart TD
     subgraph G1["1. Đọc hiểu"]
         direction LR
         A1["Đọc PDF, bản scan"] --> T1["read_document"] --> U1["pdftotext, trang scan<br/>thì v-swift chép chữ"]
-        A2["Xem ảnh"] --> T2["view_image"] --> U2["gửi ảnh cho v-swift nhìn"]
+        A2["Xem ảnh"] --> T2["view_image"] --> U2["gửi ảnh cho model nhìn"]
         A3["Đọc Excel, Word,<br/>CSV, email"] --> T3["shell"] --> U3["bash, python<br/>trong container"]
     end
     subgraph G2["2. Ghi nhớ"]
@@ -89,14 +89,14 @@ Bốn giai đoạn là thứ tự được dặn trong hướng dẫn, không ph
 | Khi sắp hết giờ (giây 480) | nhắc ghi kết quả ngay |
 | Sau mỗi bước | ghi nhật ký |
 
-**Chưa làm được:** không có tool riêng cho 11 bài giao diện web, không tự biết nội dung đáp án đúng hay sai, không dùng `v-pro` hay `v-flash` để hỗ trợ khi kẹt.
+**Chưa làm được:** không có tool riêng cho 11 bài giao diện web, không tự biết nội dung đáp án đúng hay sai, không dùng `v-pro` để hỗ trợ khi kẹt.
 
 ### 3.2. Toàn bộ một bài
 
 ```mermaid
 flowchart TD
     A["Chuẩn bị<br/>ghi dấu vân tay các tệp gốc"] --> B["Rút gọn lịch sử nếu quá dài"]
-    B --> C["Gọi model v-swift<br/>gửi lịch sử + danh sách tool"]
+    B --> C["Gọi model<br/>gửi lịch sử + danh sách tool"]
     C --> D{"Model có<br/>gọi tool không?"}
     D -- "không" --> E["Nhắc gọi tool<br/>lần 2 liên tiếp thì dừng"]
     E --> B
@@ -120,7 +120,7 @@ Model không chạy lệnh. Nó chỉ trả về **tên tool và tham số**, ha
 
 ```mermaid
 sequenceDiagram
-    participant M as Model (v-swift)
+    participant M as Model
     participant H as Harness
     participant C as Container
     loop Tối đa 90 bước
@@ -204,9 +204,10 @@ Bên dưới chỉ dùng `xdotool` và ImageMagick có sẵn trong image của B
 4. Tìm các ô chữ, nút, ô nhập trên ảnh, đóng khung và **đánh số**, phóng ảnh to 2 lần rồi gửi cho model.
 5. Model chọn số (`mark`), code đổi số thành tọa độ giữa ô để bấm. Tọa độ `x, y` chỉ dùng cho chỗ không có số.
 
-Hai chỗ `xdotool` làm sai mà harness đã xử lý, thử trên ô nhập Tk trong image của BTC:
+Các lỗi khi gõ đã xử lý, thử trên ô nhập Tk trong image của BTC:
 
 - `Ctrl+A` không chọn hết chữ trong ô, nên gõ lại sẽ dính chữ cũ với chữ mới. `type` có thêm `clear: true` để xóa sạch ô rồi mới gõ.
+- `type` nhận `mark` của ô nhập: tự bấm vào ô, xóa chữ cũ rồi gõ. Trước đó phải bấm rồi gõ thành hai lệnh, có lần bấm trượt và gõ nhầm sang ô khác.
 - `xdotool type` gõ các chữ hoa `À, Ê, Ý`... thành chữ thường. Harness gõ riêng những chữ này kèm phím Shift.
 
 Phần chống lặp lỗi:
@@ -240,11 +241,12 @@ Lý do chọn cách đánh số, đo trên 10 mục tiêu ở 2 ảnh chụp c�
 
 ## 5. Model
 
-Mọi lời gọi đều dùng `v-swift`, kể cả chép chữ từ bản scan.
+Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`. Chép chữ từ bản scan luôn dùng `v-swift`.
 
 - Vòng lặp chính: `temperature` 0.1, `max_tokens` 8192. Chép chữ: `temperature` 0.
 - Biến `HARNESS_MODEL` đổi được model khi chạy thử để so sánh, không dùng khi nộp.
-- `v-pro` và `v-flash` chưa được dùng trong harness. Đang thử `v-flash` cho riêng bài màn hình.
+- `v-pro` chưa được dùng trong harness.
+- Suy luận (`enable_thinking`) đang tắt. Biến `HARNESS_THINKING=1` bật khi chạy thử để so sánh.
 
 ## 6. Ngữ cảnh, thời gian, lỗi
 
@@ -270,7 +272,7 @@ Mọi lời gọi đều dùng `v-swift`, kể cả chép chữ từ bản scan.
 |---|---|
 | Hết lượt gọi (429) | chờ 10, 20, 40, 60, 60, 60 giây, có lệch ngẫu nhiên |
 | Mất kết nối, quá giờ, lỗi 5xx | thử lại sau 2, 5, 12 giây |
-| Một lời gọi treo | cắt ở 90 giây |
+| Một lời gọi treo | cắt ở 60 giây rồi gọi lại |
 | Hết cách | báo lỗi lên; `APITimeoutError` đổi thành `APIConnectionError` để được chạy lại |
 | Lỗi gateway sau mốc 480 giây | dừng êm, giữ kết quả đã ghi |
 | Lời gọi tool bị cắt vì quá dài | không thực hiện, nhắc chia nhỏ |
@@ -328,7 +330,21 @@ Kiểm tra nằm ở `tests/`: `test_a` đến `test_d` (45 bài) và `test_scre
 | `d4.xem-tim-hoa-don.s0100` | 256 giây | đúng 4/4 trường so với ảnh gốc |
 | `d4.xem-tim-hoa-don.s0103` | 161 giây | đúng 4/4 trường, riêng tên cửa hàng bị gõ `NHà` thay vì `NHÀ` |
 
-Đây là tự đối chiếu, không phải điểm của BTC. 5 bài màn hình còn lại chưa thử. Bốn bài đầu chạy trước khi tích hợp. Lỗi gõ chữ hoa được sửa sau các lần chạy này và mới thử trên ô nhập riêng, chưa chạy lại cả bài.
+Đây là tự đối chiếu, không phải điểm của BTC. Bảy bài trên chạy bằng `v-swift`, bốn bài đầu chạy trước khi tích hợp.
+
+Chạy bằng `v-flash`:
+
+| Bài | Thời gian | Kết quả lưu trong phần mềm |
+|---|---|---|
+| `d2.duyet-chi-quy.s0100` | 108 giây | khớp lời giải của muse |
+| `d2.duyet-chi-quy.s0101` | 230 giây | khớp lời giải của muse |
+| `d2.duyet-don-nghi-phep.s0106` | 94 giây | khớp lời giải của muse |
+| `d4.xem-tim-hoa-don.s0103` | 150 giây | đúng 4/4 trường |
+| `d4.xem-bao-cao.s0101` | 154 giây | đúng 3/3 trường |
+| `d4.xem-hop-dong.s0101` | 59 giây | đúng 2/2 trường |
+| `d4.doi-chieu-nhap-kho.s0100` | 283 giây | **sai 1/3 trường**: tên hàng lưu thành `Đường cát trắng4` do gõ nhầm ô |
+
+Lỗi gõ nhầm ô được sửa sau lần chạy này (`type` nhận `mark`), chưa chạy lại cả bài.
 
 Bài mẫu có bộ chấm `d4.tong-tien-hoa-don.s0008` đạt 1.0 (12 giây).
 

@@ -30,7 +30,7 @@ _ACTION_ALLOWED: dict[str, set[str]] = {
     "click": {"type", "mark", "x", "y"},
     "double_click": {"type", "mark", "x", "y"},
     "right_click": {"type", "mark", "x", "y"},
-    "type": {"type", "text", "clear"},
+    "type": {"type", "text", "clear", "mark", "x", "y"},
     "key": {"type", "keys"},
     "scroll": {"type", "amount", "mark", "x", "y"},
     "wait": {"type", "seconds"},
@@ -91,8 +91,8 @@ SCREEN_TOOL: dict[str, Any] = {
                             "mark": {"type": "integer", "description": "Số trắng trên nền đỏ ngay bên trái khung ở ảnh mới nhất (ưu tiên dùng; không truyền chung với x, y)."},
                             "x": {"type": "integer", "description": "Tọa độ X (0..1279 pixel màn hình 1280x800); chỉ dùng khi chỗ cần thao tác không có số `mark`."},
                             "y": {"type": "integer", "description": "Tọa độ Y (0..799 pixel màn hình 1280x800); chỉ dùng khi chỗ cần thao tác không có số `mark`."},
-                            "text": {"type": "string", "description": "Chuỗi cần gõ (cho type)."},
-                            "clear": {"type": "boolean", "description": "true (cho type): xóa hết chữ cũ trong ô đang chọn rồi mới gõ. Dùng khi ô đã có chữ; không dùng ctrl+a vì nhiều phần mềm không hỗ trợ."},
+                            "text": {"type": "string", "description": "Chuỗi cần gõ (cho type). Kèm `mark` của ô nhập thì tự bấm vào ô đó, xóa chữ cũ rồi gõ."},
+                            "clear": {"type": "boolean", "description": "Cho type: true thì xóa hết chữ cũ trong ô rồi mới gõ, false thì gõ nối vào. Mặc định true khi có `mark`, false khi không có. Không dùng ctrl+a vì nhiều phần mềm không hỗ trợ."},
                             "keys": {"type": "string", "description": "Phím xdotool như ctrl+a, Tab, Return, Enter, Esc, PageDown (cho key)."},
                             "amount": {"type": "integer", "description": "Số nấc cuộn (cho scroll), dương = xuống, tối đa 10."},
                             "seconds": {"type": "number", "description": "Số giây chờ (cho wait), tối đa 5."},
@@ -269,7 +269,7 @@ def _resolve_pos(
             msg = (
                 f"Error (screen): hành động {idx} ({atype}) cần tọa độ nguyên x (0..1279), y (0..799)."
                 if required
-                else f"Error (screen): hành động {idx} (scroll) cần cặp tọa độ hợp lệ nếu có."
+                else f"Error (screen): hành động {idx} ({atype}) cần cặp tọa độ hợp lệ nếu có."
             )
             return (None, None, None), msg
         return (x, y, None), None
@@ -292,7 +292,7 @@ def _validate_actions(
             return None, f"Error (screen): hành động {idx} có tham số lạ: {', '.join(bad)}"
         atype = item.get("type")
         if not isinstance(atype, str) or atype not in _ACTION_ALLOWED:
-            return None, f"Error (screen): hành động {idx} có `type` không hợp lệ."
+            return None, f"Error (screen): hành động {idx} có `type` không hợp lệ. `type` chỉ nhận: {', '.join(_ACTION_ALLOWED)}. Muốn gõ chữ vào ô số 5: {{\"type\": \"type\", \"mark\": 5, \"text\": \"chữ cần gõ\"}}."
         if bad_t := sorted({k for k, v in item.items() if v is not None} - _ACTION_ALLOWED[atype]):
             return None, f"Error (screen): hành động {idx} ({atype}) không nhận: {', '.join(bad_t)}"
         if atype in _CLICK_TYPES:
@@ -303,9 +303,14 @@ def _validate_actions(
         elif atype == "type":
             if not isinstance(text := item.get("text"), str) or not text:
                 return None, f"Error (screen): hành động {idx} (type) thiếu chuỗi `text`."
-            if not isinstance(clear := item.get("clear") or False, bool):
+            if not isinstance(clear := item.get("clear"), bool | None):
                 return None, f"Error (screen): hành động {idx} (type) cần `clear` là true hoặc false."
-            parsed.append({"type": "type", "text": text, "clear": clear})
+            (x, y, mark), pos_err = _resolve_pos(idx, atype, item, marks, required=False)
+            if pos_err is not None:
+                return None, pos_err
+            if clear is None:
+                clear = x is not None
+            parsed.append({"type": "type", "text": text, "clear": clear, "x": x, "y": y, "mark": mark})
         elif atype == "key":
             if not isinstance(keys := item.get("keys"), str) or not keys.strip():
                 return None, f"Error (screen): hành động {idx} (key) thiếu chuỗi `keys`."
@@ -336,7 +341,7 @@ def _action_detail(act: dict[str, Any]) -> str:
         return _format_pos(act)
     if t == "type":
         text = act["text"]
-        return ("(xóa chữ cũ) " if act["clear"] else "") + repr(text if len(text) <= 60 else text[:60] + "…")
+        return (f"{_format_pos(act)} " if act["x"] is not None else "") + ("(xóa chữ cũ) " if act["clear"] else "") + repr(text if len(text) <= 60 else text[:60] + "…")
     if t == "key":
         return act["keys"]
     if t == "scroll":
@@ -355,7 +360,8 @@ def _action_cmd(idx: int, act: dict[str, Any]) -> str:
     if t == "type":
         # Ctrl+A trong Tk chỉ đưa con trỏ về đầu dòng, không chọn hết chữ.
         erase = "key --clearmodifiers End shift+Home BackSpace " if act["clear"] else ""
-        return f"do_xdo {idx} xdotool {erase}{_type_args(act['text'])} || return 1"
+        focus = f"mousemove {act['x']} {act['y']} click --clearmodifiers 1 sleep 0.2 " if act["x"] is not None else ""
+        return f"do_xdo {idx} xdotool {focus}{erase}{_type_args(act['text'])} || return 1"
     if t == "key":
         return f"do_xdo {idx} xdotool key --clearmodifiers -- {' '.join(shlex.quote(k) for k in act['keys'].split())} || return 1"
     if t == "scroll":

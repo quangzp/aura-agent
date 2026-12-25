@@ -154,10 +154,11 @@ def test_loop_prompt_and_notes() -> None:
 
         class FakeClient:
             def __init__(self, script):
-                self.script = list(script)
+                self.script, self.models = list(script), []
                 self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
-            async def create(self, *, messages, tools, **_kw):
+            async def create(self, *, messages, tools, model, **_kw):
+                self.models.append(model)
                 calls.append((messages[0]["content"], [t["function"]["name"] for t in tools]))
                 return self.script.pop(0)
 
@@ -165,6 +166,12 @@ def test_loop_prompt_and_notes() -> None:
         tl1 = trajectory.TrajectoryLogger(Path(tmp) / "a", "vnpt-agent", "0.1.0")
         asyncio.run(loop.run_loop(client=FakeClient([_resp("", [("1", "finish", '{"summary": "done"}')])]), model="m", instruction="Xử lý /app/files/a.xlsx", environment=FakeEnv(), context=ctx, trajectory=tl1))
         assert calls[0][0] == prompts.SYSTEM_PROMPT and calls[0][1] == [t["function"]["name"] for t in tools.TOOLS]
+
+        for text, want in (("Mở DISPLAY=:99", "f"), ("Xử lý /app/files/a.xlsx", "m")):
+            tl = trajectory.TrajectoryLogger(Path(tmp) / f"model-{want}", "vnpt-agent", "0.1.0")
+            c = FakeClient([_resp("", [(str(i), "finish", '{"summary": "done"}')]) for i in (1, 2)])
+            asyncio.run(loop.run_loop(client=c, model="m", screen_model="f", instruction=text, environment=FakeEnv(), context=ctx, trajectory=tl))
+            assert set(c.models) == {want} and {st["model"] for st in tl.steps} == {want}
 
         calls.clear()
         tl2 = trajectory.TrajectoryLogger(Path(tmp) / "b", "vnpt-agent", "0.1.0")
@@ -338,6 +345,19 @@ def test_type_clear() -> None:
     asyncio.run(run_screen({"actions": [{"type": "type", "text": "NHÀ Ế"}]}, env, DEADLINE, ScreenState(checked=True)))
     script = shlex.split(env.commands[-1])[2]
     assert "xdotool type --args 1 --clearmodifiers --delay 20 -- NH key --clearmodifiers shift+U00C0 type --args 1 --clearmodifiers --delay 20 -- ' Ế' ||" in script
+    st = ScreenState(checked=True, marks={5: (100, 200)})
+    out, _ = asyncio.run(run_screen({"actions": [{"type": "type", "mark": 5, "text": "4"}]}, env, DEADLINE, st))
+    script = shlex.split(env.commands[-1])[2]
+    assert "xdotool mousemove 100 200 click --clearmodifiers 1 sleep 0.2 key --clearmodifiers End shift+Home BackSpace type --clearmodifiers --delay 20 -- 4 ||" in script
+    assert "type #5 (100,200) (xóa chữ cũ) '4'" in out[0]["text"]
+    st = ScreenState(checked=True, marks={5: (100, 200)})
+    asyncio.run(run_screen({"actions": [{"type": "type", "mark": 5, "text": "4", "clear": False}]}, env, DEADLINE, st))
+    assert "BackSpace" not in shlex.split(env.commands[-1])[2]
+    n = len(env.commands)
+    bad, _ = asyncio.run(run_screen({"actions": [{"type": "Đường", "mark": 5}]}, env, DEADLINE, ScreenState(checked=True)))
+    assert '{"type": "type", "mark": 5, "text": "chữ cần gõ"}' in bad
+    bad, _ = asyncio.run(run_screen({"actions": [{"type": "type", "mark": 9, "text": "a"}]}, env, DEADLINE, ScreenState(checked=True)))
+    assert "không có ô số 9" in bad and len(env.commands) == n
     bad, _ = asyncio.run(run_screen({"actions": [{"type": "type", "text": "a", "clear": "x"}]}, env, DEADLINE, ScreenState(checked=True)))
     assert bad == "Error (screen): hành động 1 (type) cần `clear` là true hoặc false."
     print("PASS: type_clear")

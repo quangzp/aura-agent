@@ -51,6 +51,8 @@ async def run_loop(
     *,
     client: AsyncOpenAI,
     model: str,
+    screen_model: str | None = None,
+    thinking: bool = False,
     instruction: str,
     environment: BaseEnvironment,
     context: AgentContext,
@@ -63,6 +65,8 @@ async def run_loop(
     base_system = f"{SYSTEM_PROMPT}{SCREEN_PROMPT}" if has_screen else SYSTEM_PROMPT
     tools = [*TOOLS, SCREEN_TOOL] if has_screen else TOOLS
     screen_state = ScreenState() if has_screen else None
+    # v-flash chọn số trên ảnh đúng hơn v-swift; read_document vẫn chép chữ bằng `model`.
+    chat_model = screen_model if has_screen and screen_model else model
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": base_system},
         {"role": "user", "content": instruction},
@@ -93,7 +97,7 @@ async def run_loop(
 
             try:
                 response = await create_completion(
-                    client, model=model, messages=messages, tools=tools, deadline=deadline
+                    client, model=chat_model, messages=messages, tools=tools, deadline=deadline, thinking=thinking
                 )
             except openai.APIError:
                 if time.monotonic() - started >= WRAP_UP_AT_SEC:
@@ -123,7 +127,7 @@ async def run_loop(
 
             trajectory.record_response(
                 step=step,
-                model=model,
+                model=chat_model,
                 response=response,
                 tool_calls=[
                     {"id": tc_id, "name": name, "arguments": raw_args}

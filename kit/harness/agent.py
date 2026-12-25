@@ -35,6 +35,8 @@ class VnptAgent(BaseAgent):
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         models = parse_models()
+        # HARNESS_MODEL chỉ để so sánh model khi chạy thử; mặc định v-swift, bài màn hình dùng v-flash.
+        forced = os.environ.get("HARNESS_MODEL")
         trajectory = TrajectoryLogger(self.logs_dir, self.name(), self.version())
         async with make_client(
             api_key=self.model_connection.api_key,
@@ -42,8 +44,10 @@ class VnptAgent(BaseAgent):
         ) as client:
             await run_loop(
                 client=client,
-                # HARNESS_MODEL chỉ để so sánh model khi chạy thử; mặc định v-swift.
-                model=models[os.environ.get("HARNESS_MODEL", "v-swift")],
+                model=models[forced or "v-swift"],
+                screen_model=None if forced else models.get("v-flash"),
+                # HARNESS_THINKING=1 bật suy luận khi chạy thử; mặc định tắt.
+                thinking=os.environ.get("HARNESS_THINKING") == "1",
                 instruction=instruction,
                 environment=environment,
                 context=context,

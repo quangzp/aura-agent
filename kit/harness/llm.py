@@ -14,7 +14,8 @@ from .context import compact_hard
 RETRY_DELAYS = (2.0, 5.0, 12.0)
 # 429 là giới hạn theo cửa sổ thời gian: chờ lâu hơn, trong phần thời gian còn lại của task.
 RATE_LIMIT_DELAYS = (10.0, 20.0, 40.0, 60.0, 60.0, 60.0)
-REQUEST_TIMEOUT_SEC = 90.0
+# Gateway thỉnh thoảng treo hẳn một lượt; ở b0001 khoảng 98% lượt xong trong 35 giây.
+REQUEST_TIMEOUT_SEC = 60.0
 MAX_COMPACT_RETRIES = 3
 
 
@@ -48,6 +49,7 @@ async def create_completion(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]],
     deadline: float,
+    thinking: bool = False,
 ) -> Any:
     """Call Chat Completions with `v-swift` defaults, retries, and up to 3 400 hard-compaction retries."""
     transient_attempt = 0
@@ -70,6 +72,7 @@ async def create_completion(
                 max_tokens=8192,
                 stream=False,
                 timeout=min(REQUEST_TIMEOUT_SEC, remaining),
+                **({"extra_body": {"chat_template_kwargs": {"enable_thinking": True}}} if thinking else {}),
             )
         except asyncio.CancelledError:
             raise
