@@ -1,0 +1,207 @@
+diff --git a/kit/harness/agent.py b/kit/harness/agent.py
+index 0258504..b570066 100644
+--- a/kit/harness/agent.py
++++ b/kit/harness/agent.py
+@@ -56,8 +56,9 @@ class VnptAgent(BaseAgent):
+                     model=models[forced or "v-swift"],
+                     screen_model=None if forced else models.get("v-flash"),
+                     long_models=frozenset(m for k, m in models.items() if k == "v-flash"),
+-                    # v-pro tính gấp 4 token v-flash ở vòng 2 nên chỉ dùng khi hai model kia đều kẹt.
+-                    fallback_models=[] if forced else [models[m] for m in ("v-swift", "v-flash", "v-pro") if m in models],
++                    # v-swift và v-pro thay nhau làm chính; v-flash hay sai hơn nên chỉ thay khi cả hai đều đang nghỉ.
++                    fallback_models=[] if forced else [models[m] for m in ("v-swift", "v-pro", "v-flash") if m in models],
++                    reserve_models=frozenset(m for k, m in models.items() if k == "v-flash"),
+                     # HARNESS_THINKING=1 bật suy luận khi chạy thử; mặc định tắt.
+                     thinking=os.environ.get("HARNESS_THINKING") == "1",
+                     instruction=instruction,
+diff --git a/kit/harness/llm.py b/kit/harness/llm.py
+index 44bd7c7..da620a1 100644
+--- a/kit/harness/llm.py
++++ b/kit/harness/llm.py
+@@ -21,6 +21,10 @@ RETRY_DELAYS = (2.0, 5.0, 10.0, 20.0, 30.0)
+ RATE_LIMIT_DELAYS = (10.0,)
+ # Hạn mức token chia riêng cho từng model: model vừa bị 429 nghỉ chừng này, model khác làm thay ngay.
+ RATE_LIMIT_REST_SEC = 20.0
++# Token mỗi phút của từng model với key của đội (tài liệu API v1.2, mục 3.8). Vòng 2 rộng gấp rưỡi nhưng cùng tỷ lệ.
++TOKENS_PER_MIN = {"v-flash": 80_000, "v-swift": 66_700, "v-pro": 53_300}
++# Dự tính vượt chừng này phần hạn mức thì chuyển lượt đó cho model khác, thay vì đợi cổng báo 429.
++SPREAD_AT = 0.8
+ # Hạn mức chung mở lại theo từng phút.
+ SHARED_LIMIT_SEC = 60.0
+ # Vòng 2 cho mỗi bài 5 request đồng thời và 30 request mỗi phút, tính chung ba model.
+@@ -89,8 +93,10 @@ def is_refused(exc: openai.APIStatusError) -> bool:
+ class ModelPool:
+     """Chọn model và gửi từng lượt gọi: model đang lỗi hoặc hết hạn mức được nghỉ một lúc, model khác làm thay."""
+ 
+-    def __init__(self, models: list[str]) -> None:
++    def __init__(self, models: list[str], reserve: frozenset[str] = frozenset()) -> None:
+         self.models = list(dict.fromkeys(models))
++        # Model dự phòng: chỉ nhận lượt chính khi mọi model khác đều đang nghỉ.
++        self.reserve = reserve
+         self._rest_until: dict[str, float] = {}
+         self._failures: dict[str, int] = {}
+         self._in_flight = asyncio.Semaphore(MAX_IN_FLIGHT)
+@@ -98,6 +104,9 @@ class ModelPool:
+         self._sent: deque[float] = deque()
+         self._latency: deque[float] = deque(maxlen=7)
+         self._shared_until = 0.0
++        self._used: deque[tuple[float, str, int]] = deque()
++        # Số token của lượt gọi chính gần nhất, để ước lượng lượt kế.
++        self.last_prompt = 0
+         self._started = time.monotonic()
+         # Lỗi cổng và lượt gửi trùng, ghi vào trajectory.json để biết vì sao chậm hoặc đổi model.
+         self.log: list[dict[str, Any]] = []
+@@ -119,6 +128,8 @@ class ModelPool:
+                 self.note(model, str(getattr(exc, "status_code", None) or type(exc).__name__))
+                 raise
+             self._latency.append(time.monotonic() - started)
++            usage = getattr(response, "usage", None)
++            self._used.append((time.monotonic(), model, (getattr(usage, "prompt_tokens", None) or 0) + (getattr(usage, "completion_tokens", None) or 0)))
+             return response
+ 
+     def hedge_after(self, base: float) -> float:
+@@ -137,6 +148,28 @@ class ModelPool:
+         order = [preferred, *(m for m in self.models if m != preferred)]
+         return min(order, key=lambda m: max(self._rest_until.get(m, 0.0), now))
+ 
++    def load(self, model: str, need: int = 0) -> float:
++        """Phần hạn mức token mỗi phút của `model` sẽ dùng tới nếu gửi thêm `need` token ngay bây giờ."""
++        limit = TOKENS_PER_MIN.get(model.rsplit("/", 1)[-1])
++        if limit is None:
++            return 0.0
++        while self._used and self._used[0][0] < time.monotonic() - 60:
++            self._used.popleft()
++        return (sum(n for _, m, n in self._used if m == model) + need) / limit
++
++    def spread(self, preferred: str) -> str:
++        """Model cho lượt gọi chính kế tiếp: `preferred` nếu còn hạn mức, không thì model kế còn chỗ, hết cả thì model rảnh nhất.
++
++        Model dự phòng không tính vào đây, trừ khi chính nó là `preferred` hoặc các model kia đều đang nghỉ.
++        """
++        now = time.monotonic()
++        order = [m for m in dict.fromkeys([preferred, *self.models]) if self._rest_until.get(m, 0.0) <= now]
++        if not order:
++            return self.pick(preferred)
++        order = [m for m in order if m not in self.reserve or m == preferred] or order
++        loads = {m: self.load(m, self.last_prompt) for m in order}
++        return next((m for m in order if loads[m] <= SPREAD_AT), min(order, key=loads.__getitem__))
++
+     def failed(self, model: str, exc: Exception) -> None:
+         if isinstance(exc, openai.RateLimitError):
+             now = time.monotonic()
+diff --git a/kit/harness/loop.py b/kit/harness/loop.py
+index 876a950..17ecf21 100644
+--- a/kit/harness/loop.py
++++ b/kit/harness/loop.py
+@@ -85,6 +85,7 @@ async def run_loop(
+     model: str,
+     screen_model: str | None = None,
+     long_models: frozenset[str] = frozenset(),
++    reserve_models: frozenset[str] = frozenset(),
+     fallback_models: list[str] | None = None,
+     thinking: bool = False,
+     instruction: str,
+@@ -102,7 +103,7 @@ async def run_loop(
+     screen_state = ScreenState(http=has_http) if has_screen else None
+     # v-flash chọn số trên ảnh đúng hơn v-swift; read_document vẫn chép chữ bằng `model`.
+     chat_model = screen_model if has_screen and screen_model else model
+-    pool = ModelPool([chat_model, *(fallback_models or [])])
++    pool = ModelPool([chat_model, *(fallback_models or [])], reserve_models)
+     trajectory.gateway_log = pool.log
+     messages: list[dict[str, Any]] = [
+         {"role": "system", "content": base_system},
+@@ -142,7 +143,8 @@ async def run_loop(
+                     output_only_steps += 1
+                     _add_user(messages, MISSING_OUTPUT.format(paths=", ".join(missing)))
+             # Khi lặp, nhắc bằng chữ thường không đủ: đổi sang model kia và tăng độ ngẫu nhiên cho lượt kế tiếp.
+-            step_model = model if stuck else chat_model
++            pool.last_prompt = last_prompt
++            step_model = pool.spread(model if stuck else chat_model)
+             # Ngưỡng theo model sắp gọi: đổi sang model có ngưỡng thấp hơn thì rút gọn trước khi gửi.
+             compact_at = LONG_COMPACT_PROMPT_TOKENS if pool.pick(step_model) in long_models else COMPACT_PROMPT_TOKENS
+             if last_prompt > compact_at and doc_cache and not notes and not note_reminded and not wrap_up_sent:
+diff --git a/tests/test_a.py b/tests/test_a.py
+index 9cbe6c5..0d14337 100644
+--- a/tests/test_a.py
++++ b/tests/test_a.py
+@@ -136,10 +136,15 @@ async def main():
+     _, _, exc, _ = await run([error(400, "invalid_request")])
+     check("400 not retried", type(exc) is openai.BadRequestError and len(REQUESTS) == 1, (repr(exc), len(REQUESTS)))
+ 
+-    many = reply(calls=[(f"t{i}", "shell", '{"command": "echo BIG"}') for i in range(9)], prompt=43000)
++    big = lambda n: reply(calls=[(f"t{i}", "shell", '{"command": "echo BIG"}') for i in range(9)], prompt=n)
++    _, _, exc, _ = await run([big(43000), reply(calls=[("f", "finish", '{"summary": ""}')])])
++    lengths = [len(m["content"]) for m in tool_messages(REQUESTS[-1])]
++    check("43k goes to v-pro, compacted at its own threshold", exc is None and REQUESTS[-1]["model"] == "t/v-pro" and min(lengths) < 1000 < max(lengths), (REQUESTS[-1]["model"], lengths))
++
++    many = big(49000)
+     _, _, exc, _ = await run([many, reply(calls=[("f", "finish", '{"summary": ""}')])])
+     lengths = [len(m["content"]) for m in tool_messages(REQUESTS[-1])]
+-    check("history compacted over 42k", exc is None and len(lengths) == 9 and max(lengths[:3]) < 300 and min(lengths[3:]) > 1000, lengths)
++    check("history compacted over 48k even on v-flash", exc is None and len(lengths) == 9 and max(lengths[:3]) < 300 and min(lengths[3:]) > 1000, lengths)
+ 
+     _, _, exc, _ = await run([many, error(400, "bad_request"), reply(calls=[("f", "finish", '{"summary": ""}')])])
+     check("context-length 400 compacts and retries once", exc is None and len(REQUESTS) == 3, (repr(exc), len(REQUESTS)))
+diff --git a/tests/test_gateway.py b/tests/test_gateway.py
+index b7a342c..9e99bf0 100644
+--- a/tests/test_gateway.py
++++ b/tests/test_gateway.py
+@@ -248,7 +248,7 @@ def test_keep_finished_work():
+ 
+     # Model lỗi giữa chừng: model khác làm nốt, nhật ký ghi đúng model đã trả lời.
+     _, exc, traj = run_agent(lambda m, n: shell() if n == 1 else status(500) if m == "t/v-swift" else reply())
+-    assert exc is None and "stop_reason" not in traj and [s["model"] for s in traj["steps"]] == ["t/v-swift", "t/v-flash"]
++    assert exc is None and "stop_reason" not in traj and [s["model"] for s in traj["steps"]] == ["t/v-swift", "t/v-pro"]
+     assert [e["event"] for e in traj["gateway"]] == ["500", "500"] and traj["gateway"][0]["model"] == "t/v-swift"
+     print("PASS: keep_finished_work")
+ 
+diff --git a/tests/test_skills.py b/tests/test_skills.py
+index 9d0a51b..65212e7 100644
+--- a/tests/test_skills.py
++++ b/tests/test_skills.py
+@@ -246,6 +246,38 @@ def test_nguong_theo_model():
+     print("PASS: nguong_theo_model")
+ 
+ 
++def test_chia_model():
++    """v-swift gần đầy hạn mức mỗi phút thì lượt sau sang v-pro và ngược lại; v-flash chỉ thay khi cả hai đang nghỉ; chép scan không bị chia."""
++    from harness.llm import ModelPool
++
++    ba = ["x/v-swift", "x/v-pro", "x/v-flash"]
++    cuoi = frozenset({ba[2]})
++    used = []
++
++    async def create(*, model, **_kw):
++        used.append(model[2:])
++        return _tra("shell", {"command": f"echo {len(used)}"}, tokens=20000) if len(used) < 9 else _tra("finish", {"summary": "x"})
++
++    with tempfile.TemporaryDirectory() as tmp:
++        asyncio.run(loop.run_loop(client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))), model=ba[0], fallback_models=ba, reserve_models=cuoi, instruction="Tính",
++                                  environment=Env(), context=SimpleNamespace(n_input_tokens=0, n_output_tokens=0), trajectory=trajectory.TrajectoryLogger(Path(tmp), "a", "1")))
++    # Quá 80% cả hai thì chọn model rảnh hơn trong hai, chưa động tới v-flash.
++    assert used[:4] == ["v-swift"] * 2 + ["v-pro"] * 2 and set(used[4:]) == {"v-swift", "v-pro"}, used
++    pool = ModelPool(ba, cuoi)
++    pool.last_prompt = 20000
++    assert pool.spread(ba[0]) == ba[0]
++    pool._used.append((loop.time.monotonic(), ba[0], 50000))
++    assert pool.spread(ba[0]) == ba[1] and pool.pick(ba[0]) == ba[0]
++    pool.rest(ba[1])
++    assert pool.spread(ba[0]) == ba[0]
++    pool.rest(ba[0])
++    assert pool.spread(ba[0]) == ba[2] == pool.pick(ba[0])
++    # Bài màn hình và viết mã chọn sẵn v-flash thì vẫn dùng v-flash.
++    assert ModelPool(ba, cuoi).spread(ba[2]) == ba[2]
++    assert ModelPool(["a", "b"]).spread("a") == "a"
++    print("PASS: chia_model")
++
++
+ def test_doc():
+     sys.path.insert(0, str(CONG_CU / "thu_vien.zip"))
+     import openpyxl
+@@ -323,5 +355,5 @@ def test_trang():
+ 
+ 
+ if __name__ == "__main__":
+-    for t in (test_pick, test_prepare, test_redirect, test_protected, test_note_reminder, test_cut, test_nguong_theo_model, test_doc, test_trang):
++    for t in (test_pick, test_prepare, test_redirect, test_protected, test_note_reminder, test_cut, test_nguong_theo_model, test_chia_model, test_doc, test_trang):
+         t()

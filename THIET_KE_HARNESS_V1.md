@@ -8,9 +8,12 @@ Chỉ còn một bản harness, nằm ở `kit/harness/`. Bản nháp đã đư�
 
 | | Bản đã nộp `b0001` | Bản hiện tại |
 |---|---|---|
-| Commit | `a8beb02` | commit "Tích hợp" ngày 25/12 |
-| Kết quả | đủ 100 bài, được **53 điểm** | mới thử đủ 12 bài màn hình và 1 bài mẫu, **chưa chạy batch nào** |
-| Tool `screen` | không có | có |
+| Commit | `a8beb02` | thay đổi ngày 25/12, chưa commit |
+| Kết quả | đủ 100 bài, được **53 điểm** | mới thử trên một số bài, xem mục 10, **chưa chạy batch nào** |
+| Tool `screen` | không có | có, cho cả bài X11 và bài qua HTTP |
+| Khi gateway lỗi | bỏ cuộc sau vài lần | thử lại tới khi hết giờ, đổi sang model khác, giữ kết quả đã ghi |
+| Kỹ năng theo loại bài, script dùng chung | không có | có, xem mục 4.4 |
+| Đóng gói image nộp bài | chưa có | có, xem mục 14 |
 | Kiểm lại màn hình trước khi kết thúc | không có | có |
 | Khi bỏ ảnh cũ khỏi lịch sử | mất cả dòng chữ đi kèm | giữ lại dòng chữ |
 | Ghi nhật ký khi tệp đang bị chương trình khác giữ | lỗi, làm hỏng 2 bài | thử lại rồi mới báo lỗi |
@@ -65,8 +68,8 @@ flowchart TD
         direction LR
         C1["Tính toán, lọc,<br/>sửa Excel"] --> T5["shell"] --> U5["bash, python<br/>trong container"]
         C2["Tạo tệp kết quả"] --> T6["write_file"] --> U6["ghi tệp vào container"]
-        C3["Bấm, gõ trong<br/>phần mềm"] --> T7["screen"] --> U7["đánh số ô, dùng<br/>xdotool bấm và gõ"]
-        C4["Thao tác trang web<br/>của bài"] -.-> T8["shell<br/>chưa có tool riêng"] -.-> U8["model tự viết<br/>lệnh gọi HTTP"]
+        C3["Bấm, gõ trong<br/>phần mềm"] --> T7["screen"] --> U7["đánh số ô, bấm và gõ<br/>bằng xdotool hoặc HTTP"]
+        C4["Thao tác trang web<br/>của bài"] --> T8["shell"] --> U8["trang.py để đọc,<br/>curl để gửi biểu mẫu"]
     end
     subgraph G4["4. Kiểm tra"]
         direction LR
@@ -81,21 +84,24 @@ Bốn giai đoạn là thứ tự được dặn trong hướng dẫn, không ph
 
 | Lúc nào | Harness tự làm |
 |---|---|
-| Trước khi bắt đầu | ghi dấu vân tay tệp gốc để sau này biết có bị sửa không |
+| Trước khi bắt đầu | ghi dấu vân tay tệp gốc và các thư mục đề cấm sửa để sau này biết có bị đổi không |
+| Trước khi bắt đầu | xem đề và các tệp trong container để chọn kỹ năng, đưa script dùng chung vào `/tmp/cong_cu` |
 | Trước mỗi lần gọi model | bỏ ảnh cũ, rút gọn kết quả cũ khi quá dài |
-| Khi gateway lỗi hoặc hết lượt | chờ rồi gọi lại |
+| Khi gateway lỗi hoặc hết lượt | chờ rồi gọi lại, model đang lỗi được nghỉ 60 giây và model khác làm thay |
+| Khi model gõ tên công cụ như lệnh shell, hoặc gọi `read_file` | chuyển sang đúng công cụ, hoặc nhắc cách gọi |
+| Khi sắp rút gọn lần đầu mà đã đọc PDF nhưng chưa ghi chú gì | nhắc ghi `note`, hoãn rút gọn một lượt |
 | Khi model lặp y hệt một lệnh | xóa bước lặp, nhắc đổi cách |
 | Khi bấm hụt nhiều lần cùng chỗ | từ chối bấm tiếp, gửi ảnh mới |
-| Khi sắp hết giờ (giây 480) | nhắc ghi kết quả ngay |
+| Khi sắp hết giờ (giây 480) | nhắc ghi kết quả ngay; tệp kết quả chưa có thì tạm khóa các công cụ khác, tối đa 3 lượt |
 | Sau mỗi bước | ghi nhật ký |
 
-**Chưa làm được:** không có tool riêng cho 11 bài giao diện web, không tự biết nội dung đáp án đúng hay sai, không dùng `v-pro` để hỗ trợ khi kẹt.
+**Chưa làm được:** không tự biết nội dung đáp án đúng hay sai; `v-pro` chỉ được dùng khi hai model kia đang lỗi.
 
 ### 3.2. Toàn bộ một bài
 
 ```mermaid
 flowchart TD
-    A["Chuẩn bị<br/>ghi dấu vân tay các tệp gốc"] --> B["Rút gọn lịch sử nếu quá dài"]
+    A["Chuẩn bị<br/>ghi dấu vân tay, nạp kỹ năng"] --> B["Rút gọn lịch sử nếu quá dài"]
     B --> C["Gọi model<br/>gửi lịch sử + danh sách tool"]
     C --> D{"Model có<br/>gọi tool không?"}
     D -- "không" --> E["Nhắc gọi tool<br/>lần 2 liên tiếp thì dừng"]
@@ -172,15 +178,15 @@ Trích từ lần chạy `d2.duyet-chi-quy.s0100` (22 bước, 238 giây):
 
 | Tool | Việc | Giới hạn |
 |---|---|---|
-| `shell` | chạy lệnh bash trong container | mặc định 60 giây, tối đa 180 giây; kết quả cắt còn 8.000 ký tự, giữ đầu và cuối |
+| `shell` | chạy lệnh bash trong container | mặc định 60 giây, tối đa 180 giây; kết quả cắt còn 8.000 ký tự, giữ đầu và cuối, kèm lời nhắc rằng phần giữa chưa được thấy. Lệnh có `view_image` hoặc `read_document` ở cuối thì chạy phần trước rồi đọc tệp luôn |
 | `write_file` | ghi tệp UTF-8, tự tạo thư mục cha | |
-| `view_image` | xem ảnh PNG, JPEG | 4 MB |
+| `view_image` | xem ảnh PNG, JPEG | 4 MB; nhắc ghi `note` ngay vì hội thoại chỉ giữ 6 ảnh gần nhất (bài màn hình: 2) |
 | `read_document` | đọc một tệp PDF hoặc mọi PDF trong thư mục, kể cả bản scan | xem mục 4.1 |
 | `note` | sổ ghi chú, luôn nằm trong system prompt nên không bị rút gọn | 6.000 ký tự |
 | `finish` | báo xong, kích hoạt kiểm tra ở mục 7 | |
-| `screen` | thao tác phần mềm trên màn hình X11 | chỉ bật cho bài màn hình, xem mục 4.2 |
+| `screen` | thao tác phần mềm trên màn hình | chỉ bật cho bài màn hình, xem mục 4.2 |
 
-DOCX và XLSX không có tool riêng: model tự viết script đọc qua `shell`.
+DOCX và XLSX không có tool riêng: đọc bằng script `doc.py` hoặc `openpyxl` qua `shell`, xem mục 4.4.
 
 ### 4.1. `read_document`
 
@@ -189,20 +195,21 @@ DOCX và XLSX không có tool riêng: model tự viết script đọc qua `shell
 3. Nếu bản chép bị cắt hoặc thiếu trang thì chia đôi nhóm trang và gọi lại.
 4. Toàn bộ chữ được lưu ở `/tmp/doc_text/` trong container để model tìm bằng `grep`, `cat`.
 5. Tài liệu ngắn (đến 6.000 ký tự) trả về nguyên văn. Dài hơn thì trả về danh sách tệp, số trang, dòng đầu và chỗ lưu bản chữ.
+6. Kết quả có trang scan thì kèm một dòng nhắc số có thể sai và đường dẫn ảnh gốc của trang, để model mở lại bằng `view_image`.
 
 Trang đọc rồi được nhớ lại, không đọc hai lần. Trang không đọc được thì ghi rõ `[chưa đọc được]`, không để model đoán.
 
 ### 4.2. `screen`
 
-Bật khi đề bài có `DISPLAY=:` hoặc `xdotool` (12/100 bài public).
+Bật khi đề bài có `DISPLAY=:`, `xdotool` (12/100 bài public) hoặc `gui.local`, `.gui_token` (11/100 bài).
 
-Bên dưới chỉ dùng `xdotool` và ImageMagick có sẵn trong image của BTC, không cài thêm gì:
+Với bài X11, bên dưới chỉ dùng `xdotool` và ImageMagick có sẵn trong image của BTC, không cài thêm gì:
 
 1. Lần đầu: kiểm tra màn hình và chuột có chạy không. Màn hình tắt thì tự bật lại `Xvfb`. Không chạy được thì báo lỗi rõ.
 2. Chạy một nhóm tối đa 8 thao tác: `click`, `double_click`, `right_click`, `type`, `key`, `scroll`, `wait`.
 3. So ảnh trước và sau, báo cho model màn hình có đổi không và đổi ở vùng nào.
 4. Tìm các ô chữ, nút, ô nhập trên ảnh, đóng khung và **đánh số**, phóng ảnh to 2 lần rồi gửi cho model.
-5. Model chọn số (`mark`), code đổi số thành tọa độ giữa ô để bấm. Tọa độ `x, y` chỉ dùng cho chỗ không có số.
+5. Model chọn số (`mark`), code đổi số thành tọa độ giữa ô để bấm. Tọa độ `x, y` chỉ dùng cho chỗ không có số, theo thang 0 tới 1000 vì cả ba model đều trả lời đúng nhất theo thang này.
 
 Các lỗi khi gõ đã xử lý, thử trên ô nhập Tk trong image của BTC:
 
@@ -235,9 +242,31 @@ Lý do chọn cách đánh số, đo trên 10 mục tiêu ở 2 ảnh chụp c�
 |---|---|---|
 | Số bài public | 12 | 11 |
 | Nhận biết | `DISPLAY=:99`, `xdotool` | `/app/.gui_token`, `http://gui.local:8000` |
-| Hỗ trợ hiện tại | tool `screen` | **chưa có tool riêng**, model tự gọi HTTP bằng `shell` và xem ảnh bằng `view_image` |
+| Tool | `screen`, bấm bằng `xdotool` | `screen`, bấm qua HTTP của màn hình ảo |
 
-11 bài qua HTTP gồm: `d1.duyet-phieu-chi-gui` (3), `d5.cap-nhat-thong-tin-khach` (2), `d5.chon-nha-cung-cap` (2), `d6.duyet-nghi-phep` (2), `d6.han-muc-cong-no` (2).
+Bài qua HTTP chỉ được làm qua màn hình: `shell` và `write_file` từ chối mọi lệnh chạm tới địa chỉ `.local` hoặc token.
+
+### 4.4. Kỹ năng theo loại bài và script dùng chung
+
+Trước bước đầu tiên, `skills.py` xem đề và danh sách tệp trong container rồi chọn kỹ năng. Mỗi kỹ năng là một tệp ngắn trong `ky_nang/`, chỉ nối vào lời nhắc khi bài cần:
+
+| Kỹ năng | Nạp khi |
+|---|---|
+| `web` | đề có địa chỉ `http://` và không phải bài màn hình |
+| `bang_tinh` | có tệp XLSX, trong container hoặc được nhắc trong đề |
+| `pdf` | có tệp PDF |
+| `anh` | có ảnh PNG, JPEG và không phải bài màn hình |
+| `nhieu_tep` | có từ 8 tệp trở lên |
+
+Script nằm trong `cong_cu/`, được đưa vào `/tmp/cong_cu` của container. Cả hai chỉ đọc:
+
+| Script | Việc |
+|---|---|
+| `doc.py` | đọc chữ của nhiều tệp trong một lần: TXT, CSV, XLSX (cả sheet ẩn, công thức, ghi chú, ô gộp), DOCX, EML, HTML, GZ, PDF có lớp chữ |
+| `trang.py` | đọc trang web thành chữ, bảng, liên kết và các ô của biểu mẫu (ghi rõ ô nào tự điền, ô nào chọn từ danh sách); `--het` lấy đủ mọi trang của bảng ra tệp TSV; trang dài chỉ in phần đầu, phần còn lại lưu ra tệp và liệt kê các mục chưa in; tệp đính kèm trên web được in kèm lệnh tải về |
+| `thu_vien.zip` | thư viện `openpyxl` 3.1.5, vì container không cài sẵn |
+
+Căn cứ từ `b0001`: 12 bài báo thiếu `openpyxl`, 8 bài gọi công cụ `read_file` không có, 7 bài gõ `view_image` trong shell, và khoảng 40 bài web phải tự lọc HTML bằng tay.
 
 ## 5. Model
 
@@ -245,15 +274,17 @@ Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`
 
 - Vòng lặp chính: `temperature` 0.1, `max_tokens` 8192. Chép chữ: `temperature` 0.
 - Biến `HARNESS_MODEL` đổi được model khi chạy thử để so sánh, không dùng khi nộp.
-- `v-pro` chưa được dùng trong harness.
+- Khi model chính đang lỗi, model khác làm thay theo thứ tự `v-swift`, `v-flash`, `v-pro`. `v-pro` để cuối vì vòng 2 tính mỗi token `v-pro` bằng 4 token `v-flash`.
 - Suy luận (`enable_thinking`) đang tắt. Biến `HARNESS_THINKING=1` bật khi chạy thử để so sánh.
 
 ## 6. Ngữ cảnh, thời gian, lỗi
 
 **Ngữ cảnh**
 
-- Chỉ giữ 2 ảnh gần nhất. Ảnh cũ hơn bị bỏ, dòng chữ đi kèm (đã bấm gì, màn hình đổi ở đâu) được giữ lại.
-- Khi prompt vượt 24.000 token: rút gọn kết quả tool cũ, giữ nguyên 6 kết quả gần nhất và 4 kết quả `read_document` gần nhất. Tham số tool cũ dài hơn 1.000 ký tự cũng được rút gọn.
+- Bài màn hình giữ 2 ảnh gần nhất, bài khác giữ 6. Ảnh cũ hơn bị bỏ, dòng chữ đi kèm (đã bấm gì, màn hình đổi ở đâu) được giữ lại.
+- Ảnh của đề (ngoài `/tmp`) sắp bị bỏ thì `v-swift` chép chữ, lưu vào `/tmp/doc_text/` và đặt tối đa 1.500 ký tự vào đúng chỗ của ảnh. Chép lỗi thì ảnh bị bỏ như cũ.
+- Mở lại đúng ảnh đang có trong hội thoại thì chỉ giữ bản mới nhất.
+- Khi prompt vượt 24.000 token (48.000 nếu lượt sắp gọi dùng `v-flash`): rút gọn kết quả tool cũ, giữ nguyên 6 kết quả gần nhất và 4 kết quả `read_document` gần nhất. Tham số tool cũ dài hơn 1.000 ký tự cũng được rút gọn.
 - Khi gateway báo quá dài: cắt mạnh hơn rồi gọi lại, tối đa 3 lần.
 - Cặp `tool_calls` và `tool` luôn được giữ đi cùng nhau.
 
@@ -270,15 +301,35 @@ Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`
 
 | Tình huống | Xử lý |
 |---|---|
-| Hết lượt gọi (429) | chờ 10, 20, 40, 60, 60, 60 giây, có lệch ngẫu nhiên |
-| Mất kết nối, quá giờ, lỗi 5xx | thử lại sau 2, 5, 12 giây |
-| Một lời gọi treo | cắt ở 60 giây rồi gọi lại |
-| Hết cách | báo lỗi lên; `APITimeoutError` đổi thành `APIConnectionError` để được chạy lại |
-| Lỗi gateway sau mốc 480 giây | dừng êm, giữ kết quả đã ghi |
-| Lời gọi tool bị cắt vì quá dài | không thực hiện, nhắc chia nhỏ |
+| Hết hạn mức (429) | model đó nghỉ 20 giây (hoặc theo số giây gateway yêu cầu), model khác làm thay ngay. Cả ba đều 429 thì đó là hạn mức request chung: chờ 10 giây rồi gọi lại đúng model đang làm |
+| Mất kết nối, quá giờ, lỗi 5xx | thử lại sau 2, 5, 10, 20, 30 giây rồi lặp lại 30 |
+| Một model lỗi 2 lần liền, hoặc quá giờ 1 lần | cho model đó nghỉ 60 giây, model khác làm thay |
+| Gateway từ chối hẳn một model (401, 403, 404) | bỏ model đó trong bài này |
+| Một lời gọi treo | quá 35 giây (bài màn hình 9 giây) **và** quá gấp đôi thời gian trả lời thường gặp của 7 lượt gần nhất thì gửi thêm một lượt giống hệt, lấy lượt xong trước; cắt ở 60 giây. Đã gửi từ 15 lượt trong 60 giây thì không gửi thêm |
+| Nhiều lời gọi cùng lúc | tối đa 5, đúng hạn mức vòng 2 |
+| Hết giờ mà gateway vẫn lỗi | dừng êm, giữ kết quả đã ghi; chỉ báo lỗi khi chưa làm được bước nào |
+| Tới giây 592 | harness tự dừng, vì tới giây 600 sẽ bị tính là lỗi |
+| Lời gọi tool bị cắt vì quá dài | không thực hiện, nhắc chia nhỏ; bị cắt một lần thì model khác làm lượt sau |
 | Tham số tool sai | trả lỗi cho model sửa |
 | Lặp y hệt lệnh và kết quả | xóa bước lặp khỏi lịch sử, nhắc đổi cách |
 | Trả lời mà không gọi tool | nhắc một lần, lần hai liên tiếp thì dừng |
+
+**Hạn mức** (FAQ ngày 25/12)
+
+| | Vòng 1, cả đội | Vòng 2, mỗi bài |
+|---|---|---|
+| Request/phút, chung ba model | 20 | 30 |
+| Token/phút `v-flash`, `v-swift`, `v-pro` | 80.000, 66.700, 53.300 | 120.000, 100.000, 80.000 |
+| Request đồng thời | không nêu | 5 |
+
+Thử cổng ngày 25/12 bằng khoảng 140.000 token:
+
+- 429 trả về sau 0,2 giây, không kèm số giây cần chờ. Vì vậy harness thử rồi đổi model, không tự hãm trước.
+- Cổng có chặn 20 request/phút, tính chung ba model, mở lại theo từng phút.
+- Cổng cho qua 136.000 token `v-swift` gửi cùng lúc, cao hơn mức ghi trong tài liệu. Vòng 2 có chặn theo model hay không thì chưa biết.
+- Có lúc máy chủ giữ mọi lượt khoảng 10 giây, kể cả câu hỏi rất ngắn. Khi đó gửi thêm lượt trùng không nhanh hơn.
+
+Ngưỡng rút gọn hội thoại giữ 24.000 token để agent không mất ngữ cảnh, riêng `v-flash` là 48.000. Bản nháp cho `v-swift` và `v-pro` luân phiên nằm ở `harness-nhap/`, chưa áp dụng.
 
 ## 7. Kiểm tra trước khi kết thúc
 
@@ -286,7 +337,8 @@ Kiểm bằng code, không gọi model:
 
 - tệp `/app/output/...` mà đề nêu tên có tồn tại không;
 - có tệp đầu ra nào rỗng, JSON hỏng, XLSX hay DOCX không mở được không;
-- tệp gốc trong `/app/files` có bị sửa hoặc xóa không;
+- tệp gốc trong `/app/files` và các thư mục đề cấm thay đổi có bị sửa, xóa không; thư mục bị cấm có tệp mới không;
+- trường JSON mà đề liệt kê hết giá trị có đúng một trong các giá trị đó không;
 - tệp XLSX đầu ra có giữ đúng danh sách sheet so với tệp gốc cùng tên không.
 
 Có vấn đề thì trả về cho model, tối đa 2 lần. Nếu đề thực sự yêu cầu như vậy, model gọi `finish` lại và giải thích.
@@ -297,9 +349,11 @@ Với bài màn hình, lần `finish` đầu tiên bị giữ lại một lần 
 
 ## 8. Nhật ký
 
-`trajectory.json` được ghi lại sau mỗi bước: model, mã phản hồi, nội dung, lời gọi tool, kết quả (cắt còn 4.000 ký tự), token, thời gian. Các lần gọi phụ để chép chữ nằm trong `sub_calls`. Không ghi ảnh và không ghi API key.
+`trajectory.json` được ghi lại sau mỗi bước: model, mã phản hồi, nội dung, lời gọi tool, kết quả (cắt còn 4.000 ký tự), token, thời gian. Các lần gọi phụ để chép chữ nằm trong `sub_calls`. Mọi lỗi cổng và lượt gửi trùng nằm trong `gateway`. Không ghi ảnh và không ghi API key.
 
 Khi tệp đang bị chương trình khác giữ: chờ tối đa 1 giây rồi bỏ qua lần ghi đó. Lần ghi cuối chờ tối đa 10 giây và báo lỗi nếu vẫn không ghi được.
+
+Xem lại các lượt chạy bằng `python do-dac/xem_trajectory.py <thư mục job> ...`. Script gom mọi lượt thành một tệp `do-dac/xem/trajectory.html`, mở thẳng bằng trình duyệt: bảng lọc theo job, nhóm, kết quả, dấu hiệu lỗi; từng bước của một lượt; so hai lượt cạnh nhau. Tệp có dữ liệu đề thi nên nằm trong `.gitignore`, không đưa lên mạng.
 
 ## 9. Cấu trúc code
 
@@ -307,7 +361,7 @@ Khi tệp đang bị chương trình khác giữ: chờ tối đa 1 giây rồi 
 |---|---|
 | `agent.py` | lớp `VnptAgent`, đọc cấu hình, tạo client |
 | `loop.py` | vòng lặp, mốc thời gian, chống lặp, giữ `finish` |
-| `llm.py` | gọi gateway, thử lại |
+| `llm.py` | gọi gateway, thử lại, đổi model |
 | `context.py` | rút gọn lịch sử |
 | `prompts.py` | system prompt và các câu nhắc |
 | `tools.py` | khai báo tool, `shell`, `write_file`, `view_image`, `note`, `finish` |
@@ -315,10 +369,15 @@ Khi tệp đang bị chương trình khác giữ: chờ tối đa 1 giây rồi 
 | `verify.py` | kiểm tra tệp trước khi kết thúc |
 | `trajectory.py` | nhật ký |
 | `screen.py` | tool `screen` |
+| `skills.py` | chọn kỹ năng, đưa script vào container |
+| `ky_nang/` | nội dung từng kỹ năng |
+| `cong_cu/` | script và thư viện dùng chung |
 
-Kiểm tra nằm ở `tests/`: `test_a` đến `test_d` (45 bài) và `test_screen` (9 nhóm). Script và số liệu đo độ chính xác khi bấm nằm ở `do-dac/`. Tất cả đều qua ngày 25/12. Nên chạy từng bộ một vì chạy cùng lúc dễ hết bộ nhớ máy.
+Kiểm tra nằm ở `tests/`: `test_a` đến `test_d` (45 bài), `test_screen`, `test_screen_http`, `test_gateway` và `test_skills`. Script và số liệu đo độ chính xác khi bấm nằm ở `do-dac/`. Tất cả đều qua ngày 25/12. Nên chạy từng bộ một vì chạy cùng lúc dễ hết bộ nhớ máy.
 
-## 10. Kết quả thử trên bài màn hình
+## 10. Kết quả thử
+
+### 10.1. Bài màn hình
 
 | Bài | Thời gian | Kết quả lưu trong phần mềm |
 |---|---|---|
@@ -348,30 +407,129 @@ Lỗi gõ nhầm ô được sửa sau lần chạy này (`type` nhận `mark`),
 
 Bài mẫu có bộ chấm `d4.tong-tien-hoa-don.s0008` đạt 1.0 (12 giây).
 
+### 10.2. Sau bước 2 và 4 (25/12)
+
+Sáu bài mẫu có bộ chấm: trung bình 0,777 trước, 0,896 sau; token đầu vào 2,30 triệu xuống 1,54 triệu. Mỗi bài một lượt nên còn nhiễu: phần tăng gần như chỉ do `d5.xep-lich` (0,286 lên 1,0), mà bài này từng đạt 1,0 với code cũ. `d1.tra-cuu-doanh-so` vẫn 0,375. Lượt đo này chạy trước ba sửa đổi cuối (model bị cắt hai lượt liền, `trang.py` với trang dài, chạy lệnh rồi `view_image`).
+
+Bài public, tự đối chiếu với dữ liệu nguồn, không phải điểm của BTC. Mỗi bài một lượt:
+
+| Bài | Lúc chạy | Kết quả |
+|---|---|---|
+| `d1.dieu-chinh-ton-kho.s0103` | trước ba sửa đổi cuối | **sai**: không thấy phần bảng bị cắt nên đoán số tồn |
+| `d5.don-hang-b2b.s0100` | trước ba sửa đổi cuối | **sai**: tạo đơn cho khách đã xin hoãn |
+| `d3.phan-tich-nhat-ky.s0100` | trước ba sửa đổi cuối | **không có tệp kết quả** |
+| `d4.hoa-don-viet-tay.s0102` | trước ba sửa đổi cuối | **sai 1/15 trường**: ngày 09/02 đọc thành 03/02 |
+| `d1.dieu-chinh-ton-kho.s0103` | code cuối, chạy lại | đúng, 315 giây |
+| `d3.phan-tich-nhat-ky.s0100` | code cuối, chạy lại | **sai**: có tệp nhưng script đọc sai nhật ký, hết giờ trước khi sửa |
+| `d4.hoa-don-viet-tay.s0100` | code cuối, bài mới | đúng, 40 giây |
+| `d2.dien-gia-tri.s0101` | code cuối, bài mới | đúng 14/14 ô đổi, 158 giây |
+| `d5.tra-cuu-bao-hanh.s0102` | code cuối, bài mới | đúng, 151 giây |
+
+Bài chưa dùng để chỉnh: 0/4 rồi 3/3. Ba bài sau nhẹ hơn bốn bài đầu nên không so trực tiếp hai con số này được. Hai bài chạy lại không còn là bài lạ.
+
+### 10.3. Sau khi điều tiết hạn mức token (25/12)
+
+Mỗi dòng là một lượt; "bản đầu" là bản điều tiết đầu tiên, "bản cuối" thêm phần nhận biết giới hạn chung của ba model và nhãn ô tự điền trong `trang.py`. Không bài nào hỏng vì lỗi 429.
+
+| Bài | Bản đầu | Bản cuối |
+|---|---|---|
+| `d1.tra-cuu-doanh-so.s0001` | 0,375 | chưa chạy lại |
+| `d2.tra-nhieu-ma.s0004` | 1,0 | chưa chạy lại |
+| `d3.chuyen-du-lieu-cu.s0004` | 1,0 (346 giây, 934 nghìn token quy đổi) | 1,0 (496 giây, 1.472 nghìn) |
+| `d4.tong-tien-hoa-don.s0008` | 1,0 | chưa chạy lại |
+| `d5.xep-lich-phong-van.s0001` | 1,0 (755 nghìn) | 1,0 (645 nghìn) |
+| `d6.huy-doi-don.s0002` | 0,333 | 1,0 và 1,0 |
+| `d5.cap-nhat-thong-tin-khach.s0102` (tự đối chiếu) | hết giờ, thiếu thư trả lời KH-602 | hết giờ, thiếu đúng thư đó |
+| `d2.duyet-chi-quy.s0100` (tự đối chiếu) | sai mã lý do một phiếu | sai đúng phiếu đó |
+
+Hai bài cuối dùng `screen` và từng đúng ở lượt trước đó. `d2.duyet-chi-quy`: agent bấm nút từ chối khi ô mã lý do còn ở giá trị mặc định, rồi mới chọn mã đúng và tưởng là đã sửa. `d5.cap-nhat-thong-tin-khach`: mỗi bước mất trung vị 11 giây thay vì 8, và phải điền lại biểu mẫu nhiều lần sau khi cuộn.
+
+### 10.4. So sánh `v-flash` và `v-swift` khi đọc ảnh (25/12)
+
+Cùng ảnh, cùng câu lệnh chép chữ và tham số của `read_document`. Chỗ hai model khác nhau được phân xử bằng cách nhìn ảnh gốc, nên chỗ cả hai cùng sai giống nhau có thể bị sót. Không tính khác biệt về dấu phân cách số tiền, dấu gạch và thứ tự tên ký.
+
+| Loại ảnh | `v-flash` | `v-swift` |
+|---|---|---|
+| 8 phiếu viết tay, 72 trường, hai lượt | đúng 63 và 64 | đúng 62 và 62 |
+| 11 hóa đơn chụp | 0 chỗ sai | 5 chỗ sai dấu tiếng Việt |
+| 9 bảng biểu (33/33 số viết tay đúng ở cả hai) | 2 chỗ sai | 2 chỗ sai |
+| 6 trang scan dày chữ | **37 chỗ sai** | **9 chỗ sai** |
+
+Các trang scan ít chữ còn lại gần như giống nhau. Ở trang dày chữ, `v-flash` thay từ bằng từ khác nghĩa ("ngân sách" thành "nguồn sách") và chép sai tên tệp (`phieu_` thành `phiieu_`). Số token cho cùng một ảnh bằng nhau, nên khi quy đổi `v-flash` rẻ bằng nửa; nhưng chép scan chỉ chiếm 0.7% token của `b0001`. Kết luận: giữ `v-swift` cho `read_document`.
+
+Ở phiếu viết tay, hai model thường sai ở chỗ khác nhau: chỉ một trường bị cả hai đọc sai giống nhau. Cho hai model cùng đọc rồi xem lại chỗ lệch có thể bắt được phần lớn lỗi; chưa làm.
+
+### 10.5. Sửa lỗi bấm nút và lỗi mở lại ảnh (25/12)
+
+**Bấm nút.** `screen` có thêm mục `commit`: trước khi bấm nút ghi nhận, agent chép giá trị đang hiện và giá trị cần có của từng ô đi kèm. Hai giá trị khác nhau thì công cụ không bấm.
+
+| Bài (tự đối chiếu) | Chỉ sửa prompt | Thêm `commit` |
+|---|---|---|
+| `d2.duyet-chi-quy.s0100`, 3 lượt | đúng 2/3 | đúng 3/3, cả 3 lượt đều bị chặn đúng một lần ở phiếu hay sai |
+| `d2.duyet-don-nghi-phep.s0100` (chưa từng chạy) | | đúng |
+| `d1.duyet-phieu-chi-gui.s0105` | | đúng, nhưng agent để trống `commit` lúc bấm từ chối |
+
+**Mở lại ảnh.** Lỗi mở lại 37 và 39 lần có ở `b0001` và lượt `q4`. Chạy lại bằng code ngay trước bản sửa này thì không còn (2 lượt, 0 lần), nhiều khả năng nhờ dòng nhắc ghi `note` thêm trước đó. Phần chép chữ đã chạy đúng ở `d4.tong-theo-cua-hang.s0104` (7 ảnh, 1 lượt, đúng), nhưng chưa có lượt đối chứng cho bài này.
+
+**Đọc sai chữ viết tay.** `d4.hoa-don-viet-tay.s0102` vẫn sai cả 4 lượt, code cũ lẫn mới: `v-swift` đọc ngày 09 thành 03 (cả 4 lượt) và số 0319 thành 0318 (3 lượt).
+
+**Số trang mỗi lượt quét.** 19 trang dày chữ, nhiều trang gần trùng nội dung: gộp 10 trang có 18 chỗ sai, từng trang một có 11, không chỗ khác nhau nào là chữ số. Từng trang tốn 19 lượt gọi thay cho 2. Ở `b0001` mỗi lượt quét chỉ có 1 đến 5 trang nên giữ nguyên.
+
+### 10.6. Đường dẫn ảnh trang scan và quy tắc đối chiếu số (25/12)
+
+Hai thay đổi: `read_document` cho biết ảnh gốc của trang scan (mục 4.1); prompt dặn đối chiếu số bằng script (các dòng với dòng tổng, số tiền bằng số với bằng chữ), lệch thì mở lại ảnh. Mỗi bài một lượt, tự đối chiếu.
+
+| Bài | Code trước | Code mới |
+|---|---|---|
+| `d4.tim-hoa-don.s0100` (dòng tổng bị mờ) | đúng | đúng, vẫn ghi `không đọc được` |
+| `d4.tong-theo-cua-hang.s0104` | đúng | đúng |
+| `d4.hoa-don-viet-tay.s0104` | sai 2 trường | sai 2 trường |
+| `d5.doi-chieu-ba-ben.s0102` (4 đơn mua là scan) | chưa chạy lại | sai |
+
+**Chưa thấy lợi ích.** Trong 4 lượt code mới, agent không lần nào mở lại ảnh và không lần nào dùng script để đối chiếu số đọc từ ảnh.
+
+- `d4.hoa-don-viet-tay.s0104`: agent chép đúng chữ "sáu trăm năm mươi nghìn" nhưng tự nhẩm thành 30.500.000, thấy lệch với 30.650.000 rồi ghi luôn số sai.
+- `d5.doi-chieu-ba-ben.s0102`: dòng nhắc hiện đủ ở 4 tệp scan và cả 4 đều được chép đúng, nên lỗi không do đọc ảnh. Script đầu so nhầm hóa đơn với `con_lai`; agent từ chối hai phiếu rồi mới viết script thứ hai cho kết quả đúng, sau đó tự biện giải để giữ kết quả sai.
+
 ## 11. Điểm yếu đã biết
 
+- Chữ viết tay: agent chỉ đọc một lần bằng một model, đọc sai thì không có gì phát hiện.
 - **Agent làm sai nội dung** là phần mất điểm lớn nhất ở `b0001`, ước tính khoảng 34 điểm. Cổng nộp không cho biết điểm từng bài nên con số này chỉ là ước tính.
 - Nhóm `d3` (khôi phục sao lưu, rà soát dữ liệu cá nhân, dọn thư mục chung) có vẻ yếu nhất.
-- 11 bài giao diện qua HTTP chưa có tool riêng. Trong đó `d1.duyet-phieu-chi-gui` yếu.
+- Bài phải đọc nhiều tệp bị chậm: `d3.phan-tich-nhat-ky` đọc lần lượt 13 ảnh và 18 PDF, mỗi lượt một tệp, tới giây 478 mới bắt đầu viết script. Nên cho đọc nhiều tệp trong một lượt.
+- Với `screen`, agent có thể bấm nút không hoàn tác được trước khi chọn giá trị đi kèm (mã lý do, ô chọn), rồi báo là đã đúng. Mục `commit` của `screen` chặn được khi agent khai đúng giá trị đang hiện; agent bỏ trống hoặc chép sai thì không chặn được (xem 10.5).
+- Bài `screen` nhiều biểu mẫu dễ hết giờ khi cổng chậm: `d5.cap-nhat-thong-tin-khach.s0102` hết giờ hai lượt liền.
+- Agent có thể bỏ qua một thư đến sau làm thay đổi yêu cầu trước (`d5.don-hang-b2b.s0100`).
 - Chưa đo độ ổn định: chưa chạy lặp 3 lượt trên tập bài public.
 - Token còn cao, trung bình 565 nghìn token đầu vào mỗi bài.
 - `screen` hay trượt nút rất nhỏ như mũi tên của ô chọn, và mới thử trên vài phần mềm.
 - Nhiều thao tác trong một nhóm dùng chung một ảnh. Thao tác trước làm đổi bố cục thì số ô của thao tác sau có thể sai; hiện chỉ dặn trong prompt.
+- `openpyxl` làm mất ảnh và biểu đồ khi lưu lại tệp Excel; kỹ năng bảng tính có dặn, chưa có bài nào để thử.
+
+- Quy tắc trong prompt về đối chiếu số bằng script không được `v-swift` làm theo (xem 10.6).
+- Agent có thể bấm duyệt, từ chối khi chưa kiểm lại script; khi thấy kết quả sau mâu thuẫn với việc đã làm thì bảo vệ việc đã làm.
+- `v-swift` có lúc viết lặp tới khi chạm `max_tokens` (8 lần trong 191 lượt đã lưu, ở 2 lượt chạy). Harness cắt bớt đoạn lặp trong hội thoại và cho model khác làm lượt sau, nhưng lượt bị lặp vẫn tốn thời gian.
 
 ## 12. Việc tiếp theo
 
-1. Chạy batch `b0002` đủ 100 bài bằng bản hiện tại.
-2. Tìm nguyên nhân và sửa nhóm `d3`.
-3. Làm tool cho 11 bài giao diện qua HTTP, dùng lại cách đánh số ô.
-4. Đo độ ổn định 3 lượt và giảm token.
-5. Viết báo cáo kỹ thuật (tối đa 5 trang). Cổng nộp đóng ngày 30/12/2026.
+1. Giảm token, rồi chạy batch `b0002` đủ 100 bài bằng bản hiện tại.
+2. Đo độ ổn định 3 lượt.
+3. Viết báo cáo kỹ thuật (tối đa 5 trang) và đóng gói lại. Vòng 2 chỉ nhận bài trong ngày 31/12/2026, tối đa 3 lần, lấy lần cuối.
 
 ## 13. Đã bỏ so với bản thiết kế ngày 22/12
 
 | Ý ban đầu | Hiện tại |
 |---|---|
-| `v-pro` gỡ khi kẹt và tự kiểm | chưa làm, thay bằng kiểm tra bằng code |
+| `v-pro` gỡ khi kẹt và tự kiểm | chỉ làm thay khi model khác lỗi; kiểm tra bằng code |
 | `v-flash` tóm tắt tệp dài | không cần, `read_document` lưu bản chữ ra tệp để tìm |
 | Nén lịch sử thành bản tóm tắt ở 42.000 token | rút gọn kết quả cũ ở 24.000 token, kèm sổ `note` |
-| Một tool `gui` cho cả hai loại giao diện | mới có `screen` cho X11 |
-| `read_document` đọc cả XLSX và DOCX | chỉ đọc PDF, hai loại kia dùng script |
+| Một tool `gui` cho cả hai loại giao diện | có, là `screen` |
+| `read_document` đọc cả XLSX và DOCX | chỉ đọc PDF, hai loại kia dùng `doc.py` |
+
+## 14. Đóng gói nộp vòng 2
+
+Tất cả nằm trong `nop-bai/`. Chạy từ thư mục gốc của dự án: `kit/.venv/Scripts/python.exe nop-bai/dong_goi.py`.
+
+Script gom mã, dò key, dựng image `linux/amd64`, kiểm cấu hình image, kiểm import theo lệnh của BTC, chạy thử harness trong image với cổng model giả (không mạng, chỉ đọc, 2 CPU, 4 GB, người dùng 65534), so từng tệp trong image với mã nguồn, rồi xuất `code.zip`, `image.tar.gz` và `sha256.txt` vào `nop-bai/out/`.
+
+Khi chưa có `nop-bai/bao_cao_ky_thuat.pdf`, tệp zip được đặt tên `code-THIEU-BAO-CAO.zip` và script báo chưa nộp được.

@@ -1,20 +1,22 @@
 """Single-loop tool-calling agent runner with time, step, and context budgets."""
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from typing import TYPE_CHECKING, Any
 
-import openai
 from openai import AsyncOpenAI
 
-from .context import compact_history, drop_old_images
-from .llm import create_completion
-from .prompts import NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_PROMPT, SYSTEM_PROMPT, WRAP_UP_PROMPT
-from .screen import SCREEN_TOOL, ScreenState
-from .tools import TOOLS, execute_tool
+from .context import compact_history, drop_old_images, drop_reopened_images
+from .documents import save_expiring_images
+from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_completion
+from .prompts import MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
+from .screen import ScreenState, screen_tool
+from .skills import prepare
+from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool
 from .trajectory import TrajectoryLogger
-from .verify import check, format_problems, snapshot
+from .verify import check, format_problems, missing_outputs, snapshot
 
 if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
@@ -24,9 +26,39 @@ TASK_BUDGET_SEC = 585.0
 WRAP_UP_AT_SEC = 480.0
 STOP_NEW_CALLS_AT_SEC = 570.0
 MAX_MODEL_CALLS = 90
+STUCK_TEMPERATURE = 0.7
 COMPACT_PROMPT_TOKENS = 24000
+# v-flash nhận tới 128K token và hạn mức mỗi phút cao nhất, nên giữ được hội thoại dài hơn.
+LONG_COMPACT_PROMPT_TOKENS = 48000
 MAX_VERIFY_BLOCKS = 2
+# Gần hết giờ mà chưa có tệp kết quả: chỉ còn các công cụ này, tối đa chừng này lượt để không bị kẹt.
+OUTPUT_TOOLS = frozenset({"shell", "write_file", "finish"})
+MAX_OUTPUT_ONLY_STEPS = 3
 REPEAT_MSG = "\n[Bạn vừa lặp lại y hệt lệnh trước và nhận cùng kết quả. Hãy đổi cách làm.]"
+LOOP_MSG = "\n[Bạn đang lặp đi lặp lại đúng mấy bước vừa rồi mà không tiến triển. Những số đã bấm không đưa tới nơi bạn nghĩ. Đừng làm lại lần nữa: đọc lại đề và sổ ghi chú, rồi chọn số khác hoặc chuyển sang việc tiếp theo.]"
+LOOP_MSG_FILES = "\n[Bạn đang lặp đi lặp lại đúng mấy bước vừa rồi và nhận lại cùng kết quả, xem thêm cũng không có gì mới. Dùng những gì đã đọc được ở trên để làm bước tiếp theo của đề; chỗ nào chưa chắc thì chỉ xem lại đúng chỗ đó một lần.]"
+MAX_LOOP_PERIOD = 4
+# Lượt chỉ viết chữ tới khi bị cắt thường là một đoạn lặp đi lặp lại: chỉ giữ phần đầu trong hội thoại.
+CUT_TEXT_CHARS = 1500
+
+
+def _is_cycle(calls: list[Any]) -> bool:
+    """True nếu các bước cuối là một chuỗi 2 tới MAX_LOOP_PERIOD bước khác nhau vừa được làm lại y hệt.
+
+    Mỗi bước gồm lệnh và dấu vân tay màn hình sau lệnh, nên lật trang (lệnh giống, màn hình khác) không bị tính.
+    """
+    return any(
+        len(calls) >= 2 * p and calls[-p:] == calls[-2 * p : -p] and any(c != calls[-1] for c in calls[-p:])
+        for p in range(2, MAX_LOOP_PERIOD + 1)
+    )
+
+
+def _add_user(messages: list[dict[str, Any]], text: str) -> None:
+    """Thêm lời nhắc; gộp vào tin nhắn cuối nếu đó đã là tin của user."""
+    if messages[-1].get("role") == "user":
+        messages[-1]["content"] = f"{messages[-1]['content']}\n\n{text}"
+    else:
+        messages.append({"role": "user", "content": text})
 
 
 def _cut_message(name: str) -> str:
@@ -52,6 +84,8 @@ async def run_loop(
     client: AsyncOpenAI,
     model: str,
     screen_model: str | None = None,
+    long_models: frozenset[str] = frozenset(),
+    fallback_models: list[str] | None = None,
     thinking: bool = False,
     instruction: str,
     environment: BaseEnvironment,
@@ -61,55 +95,87 @@ async def run_loop(
     """Drive the LLM tool loop until `finish`, second consecutive no-tool reply, or budget limits."""
     started = time.monotonic()
     deadline = started + TASK_BUDGET_SEC
-    has_screen = "DISPLAY=:" in instruction or "xdotool" in instruction
-    base_system = f"{SYSTEM_PROMPT}{SCREEN_PROMPT}" if has_screen else SYSTEM_PROMPT
-    tools = [*TOOLS, SCREEN_TOOL] if has_screen else TOOLS
-    screen_state = ScreenState() if has_screen else None
+    has_http = "gui.local" in instruction or ".gui_token" in instruction
+    has_screen = has_http or "DISPLAY=:" in instruction or "xdotool" in instruction
+    base_system = f"{SYSTEM_PROMPT}{SCREEN_HTTP_PROMPT if has_http else SCREEN_PROMPT}" if has_screen else SYSTEM_PROMPT
+    tools = [*TOOLS, screen_tool(has_http)] if has_screen else TOOLS
+    screen_state = ScreenState(http=has_http) if has_screen else None
     # v-flash chọn số trên ảnh đúng hơn v-swift; read_document vẫn chép chữ bằng `model`.
     chat_model = screen_model if has_screen and screen_model else model
+    pool = ModelPool([chat_model, *(fallback_models or [])])
+    trajectory.gateway_log = pool.log
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": base_system},
         {"role": "user", "content": instruction},
     ]
     last_prompt = consecutive_no_tools = verify_blocks = 0
-    wrap_up_sent = False
+    wrap_up_sent = note_reminded = False
+    output_only_steps = 0
     doc_cache: dict[tuple[str, int], str] = {}
     doc_counts: dict[str, int] = {}
+    keep_images = KEEP_SCREEN_IMAGES if has_screen else KEEP_FILE_IMAGES
+    image_texts: dict[tuple[str, str], tuple[str, str]] = {}
     notes: list[str] = []
+    stuck = False
+    recent_calls: list[tuple[list[tuple[str, str]], str | None]] = []
     prev_step: tuple[list[tuple[str, str]], list[Any], list[dict[str, Any]]] | None = None
 
     completed = False
     try:
-        input_snapshot = await snapshot(environment, deadline)
+        input_snapshot, skills = await asyncio.gather(
+            snapshot(environment, instruction, deadline),
+            prepare(environment, instruction, deadline, screen=has_screen),
+        )
+        base_system += skills
+        messages[0]["content"] = base_system
         for step in range(1, MAX_MODEL_CALLS + 1):
             elapsed = time.monotonic() - started
             if elapsed >= STOP_NEW_CALLS_AT_SEC:
                 break
             if not wrap_up_sent and (elapsed >= WRAP_UP_AT_SEC or step >= MAX_MODEL_CALLS - 4):
-                if messages and messages[-1].get("role") == "user":
-                    messages[-1]["content"] = f"{messages[-1]['content']}\n\n{WRAP_UP_PROMPT}"
-                else:
-                    messages.append({"role": "user", "content": WRAP_UP_PROMPT})
+                _add_user(messages, f"{WRAP_UP_PROMPT}{SCREEN_WRAP_UP}" if has_screen else WRAP_UP_PROMPT)
                 wrap_up_sent = True
-            if last_prompt > COMPACT_PROMPT_TOKENS:
-                compact_history(messages, keep_recent_tools=6)
-            drop_old_images(messages, keep=2)
-
-            try:
-                response = await create_completion(
-                    client, model=chat_model, messages=messages, tools=tools, deadline=deadline, thinking=thinking
+            output_only = False
+            if wrap_up_sent and output_only_steps < MAX_OUTPUT_ONLY_STEPS:
+                if missing := await missing_outputs(environment, instruction, deadline):
+                    output_only = True
+                    output_only_steps += 1
+                    _add_user(messages, MISSING_OUTPUT.format(paths=", ".join(missing)))
+            # Khi lặp, nhắc bằng chữ thường không đủ: đổi sang model kia và tăng độ ngẫu nhiên cho lượt kế tiếp.
+            step_model = model if stuck else chat_model
+            # Ngưỡng theo model sắp gọi: đổi sang model có ngưỡng thấp hơn thì rút gọn trước khi gửi.
+            compact_at = LONG_COMPACT_PROMPT_TOKENS if pool.pick(step_model) in long_models else COMPACT_PROMPT_TOKENS
+            if last_prompt > compact_at and doc_cache and not notes and not note_reminded and not wrap_up_sent:
+                # Hoãn rút gọn một lượt để model kịp ghi lại điều đã đọc.
+                note_reminded = True
+                _add_user(messages, NOTE_REMINDER)
+            elif last_prompt > compact_at:
+                compact_history(messages, keep_recent_tools=6, keep_images=True)
+            drop_reopened_images(messages)
+            if not wrap_up_sent:
+                await save_expiring_images(
+                    messages, keep_images, image_texts, environment, deadline, client=client, model=model, trajectory=trajectory, pool=pool
                 )
-            except openai.APIError:
-                if time.monotonic() - started >= WRAP_UP_AT_SEC:
-                    break
-                raise
+            drop_old_images(messages, keep=keep_images, saved=image_texts)
+
+            response, step_model = await create_completion(
+                client, model=step_model, messages=messages, deadline=deadline,
+                tools=[t for t in tools if t["function"]["name"] in OUTPUT_TOOLS] if output_only else tools, thinking=thinking,
+                hedge_after=SCREEN_HEDGE_AFTER_SEC if has_screen else HEDGE_AFTER_SEC,
+                temperature=STUCK_TEMPERATURE if stuck else 0.1,
+                pool=pool,
+            )
             if (usage := getattr(response, "usage", None)) is not None:
                 last_prompt = getattr(usage, "prompt_tokens", None) or 0
 
             choice = response.choices[0]
             msg = choice.message
             raw_calls = [(tc.id, tc.function.name, tc.function.arguments or "") for tc in (msg.tool_calls or [])]
-            is_cut = getattr(choice, "finish_reason", None) == "length" and bool(raw_calls)
+            is_cut = getattr(choice, "finish_reason", None) == "length"
+            if is_cut:
+                # Bị cắt một lần thì model này hay viết dài tiếp ở lượt sau: để model khác làm thay một lúc.
+                pool.rest(step_model)
+                pool.note(step_model, "bị cắt")
             assistant_msg: dict[str, Any] = {
                 "role": "assistant",
                 "content": msg.content if raw_calls else (msg.content or ""),
@@ -123,11 +189,13 @@ async def run_loop(
                     }
                     for tc_id, name, raw_args in raw_calls
                 ]
+            elif is_cut:
+                assistant_msg["content"] = assistant_msg["content"][:CUT_TEXT_CHARS]
             messages.append(assistant_msg)
 
             trajectory.record_response(
                 step=step,
-                model=chat_model,
+                model=step_model,
                 response=response,
                 tool_calls=[
                     {"id": tc_id, "name": name, "arguments": raw_args}
@@ -138,6 +206,10 @@ async def run_loop(
 
             if not raw_calls:
                 prev_step = None
+                if is_cut:
+                    # Không tính là model muốn dừng.
+                    messages.append({"role": "user", "content": NUDGE_CUT_TEXT})
+                    continue
                 consecutive_no_tools += 1
                 if consecutive_no_tools >= 2:
                     break
@@ -153,6 +225,8 @@ async def run_loop(
                 if is_cut:
                     output: str | list[dict[str, Any]] = _cut_message(name)
                     done = False
+                elif output_only and name not in OUTPUT_TOOLS:
+                    output, done = f"Error ({name}): tạm khóa cho tới khi ghi xong tệp kết quả.", False
                 else:
                     prev_notes = len(notes)
                     output, done = await execute_tool(
@@ -167,6 +241,7 @@ async def run_loop(
                         doc_counts=doc_counts,
                         notes=notes,
                         screen_state=screen_state,
+                        pool=pool,
                     )
                     if len(notes) > prev_notes:
                         messages[0]["content"] = (
@@ -192,26 +267,34 @@ async def run_loop(
                 tool_msg: dict[str, Any] = {"role": "tool", "tool_call_id": tc_id, "content": output}
                 messages.append(tool_msg)
                 step_msgs.append(tool_msg)
-                raw_outputs.append(output)
                 log_output = (
                     " ".join(p["text"] for p in output if isinstance(p, dict) and p.get("type") == "text")
                     if isinstance(output, list)
                     else output
                 )
+                # Ảnh PNG luôn khác nhau từng byte, nên thao tác không làm đổi màn hình thì chỉ so phần chữ.
+                raw_outputs.append(output if "màn hình đổi ở vùng" in log_output else log_output)
                 tool_results.append({"tool_call_id": tc_id, "name": name, "output": log_output})
                 if done:
                     finished = True
 
             cur_calls = [(name, raw_args) for _, name, raw_args in raw_calls]
+            recent_calls = [*recent_calls[-(2 * MAX_LOOP_PERIOD - 1) :], (cur_calls, screen_state.signature if screen_state is not None else None)]
+            warning = None
             if prev_step is not None and (cur_calls, raw_outputs) == (prev_step[0], prev_step[1]):
+                warning = REPEAT_MSG
                 drop_ids = {id(m) for m in prev_step[2]}
                 messages[:] = [m for m in messages if id(m) not in drop_ids]
+            elif _is_cycle(recent_calls):
+                warning = LOOP_MSG if has_screen else LOOP_MSG_FILES
+            stuck = warning is not None
+            if warning is not None:
                 last_msg = step_msgs[-1]
                 if isinstance(last_msg["content"], list):
-                    last_msg["content"] = [*last_msg["content"], {"type": "text", "text": REPEAT_MSG}]
+                    last_msg["content"] = [*last_msg["content"], {"type": "text", "text": warning}]
                 else:
-                    last_msg["content"] = f"{last_msg['content']}{REPEAT_MSG}"
-                tool_results[-1]["output"] += REPEAT_MSG
+                    last_msg["content"] = f"{last_msg['content']}{warning}"
+                tool_results[-1]["output"] += warning
             prev_step = (cur_calls, raw_outputs, step_msgs)
 
             trajectory.record_tool_results(tool_results, elapsed_sec=time.monotonic() - started)

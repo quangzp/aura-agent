@@ -6,7 +6,6 @@ import base64
 import json
 import os
 import posixpath
-import random
 import re
 import shlex
 import tempfile
@@ -17,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 import openai
 from openai import AsyncOpenAI
 
-from .llm import RATE_LIMIT_DELAYS, REQUEST_TIMEOUT_SEC, RETRY_DELAYS
+from .context import expiring_images, file_image
+from .llm import ModelPool, is_refused
 from .tools import truncate_text
 from .trajectory import TrajectoryLogger
 
@@ -33,11 +33,26 @@ TRANSCRIBE_MAX_TOKENS = 8192
 PAGES_PER_CALL = 10
 MAX_CONCURRENT_PAGES = 4
 UNREAD_MARKER = "[chưa đọc được]"
+IMAGE_TEXT_BUDGET_SEC = 40.0
 TRANSCRIBE_PROMPT = (
     "Chép lại nguyên văn toàn bộ chữ trong ảnh, giữ dấu tiếng Việt, số và mã đúng từng ký tự. "
     "Bảng thì mỗi hàng một dòng, các ô cách nhau bằng ' | '. "
     "Chỉ ghi chú 'gạch ngang' hay đánh dấu ✓/✗ khi nhìn thấy rõ trên ảnh. Chỉ trả nội dung."
 )
+
+
+class ScanText(str):
+    """Chữ do model chép từ ảnh trang scan, kèm đường dẫn ảnh đó trong container."""
+
+    img: str = ""
+
+
+def _scan_text(text: str, img: str) -> ScanText:
+    out = ScanText(text)
+    out.img = img
+    return out
+
+
 _PAGES_RE = re.compile(r"^\s*(\d+)(?:\s*-\s*(\d+))?\s*$")
 _MARKER_RE = re.compile(r"^[ \t]*===\s*ẢNH\s+(\d+)\s*===[ \t]*\r?$", re.M)
 
@@ -104,7 +119,10 @@ for pdf in pdfs:
     has_txt, existing = read_existing(f"/tmp/doc_text/{pdf.replace('/', '_')}.txt")
     doc_cached = cached.get(pdf, set())
     text_pages, scan_images = {}, {}
-    digest = hashlib.sha1(pdf.encode("utf-8")).hexdigest()[:12]
+    # Tên ảnh theo đường dẫn tệp để dễ nhận ra; quá dài so với giới hạn tên tệp thì dùng mã băm.
+    name = pdf.replace("/", "_")
+    if len(name.encode("utf-8")) > 200:
+        name = hashlib.sha1(pdf.encode("utf-8")).hexdigest()[:12]
 
     for p in target_pages:
         if p in doc_cached:
@@ -114,7 +132,7 @@ for pdf in pdfs:
         if res.returncode == 0 and len("".join(raw.split())) >= 20:
             text_pages[str(p)] = raw.strip("\f").rstrip()
         else:
-            prefix = f"{img_dir}/{digest}_p{p}"
+            prefix = f"{img_dir}/{name}_p{p}"
             subprocess.run(["pdftoppm", "-r", "100", "-png", "-singlefile", "-f", str(p), "-l", str(p), pdf, prefix], capture_output=True, stdin=subprocess.DEVNULL)
             img = f"{prefix}.png"
             if os.path.isfile(img):
@@ -187,29 +205,36 @@ async def _call_vision(
     trajectory: TrajectoryLogger,
     deadline: float,
     b64_list: list[str],
+    pool: ModelPool,
 ) -> tuple[str | None, str | None]:
     n = len(b64_list)
     prompt = TRANSCRIBE_PROMPT + f" Có {n} ảnh; trước nội dung của mỗi ảnh ghi một dòng '=== ẢNH k ===' (k từ 1 đến {n})."
     content_parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-    content_parts.extend({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}} for b64 in b64_list)
+    content_parts.extend({"type": "image_url", "image_url": {"url": f"data:image/{'jpeg' if b64.startswith('/9j/') else 'png'};base64,{b64}"}} for b64 in b64_list)
     messages = [{"role": "user", "content": content_parts}]
 
     attempt = 0
-    while (remaining := deadline - time.monotonic()) > 0:
+    while deadline - time.monotonic() > 0:
+        used = pool.pick(model)
         try:
-            response = await client.chat.completions.create(
-                model=model,
+            response = await pool.send(
+                client,
+                used,
+                deadline=deadline,
                 messages=messages,
                 temperature=0,
                 max_tokens=TRANSCRIBE_MAX_TOKENS,
                 stream=False,
-                timeout=min(REQUEST_TIMEOUT_SEC, remaining),
             )
         except asyncio.CancelledError:
             raise
         except (openai.RateLimitError, openai.APIConnectionError) as exc:
             last_exc: Exception = exc
         except openai.APIStatusError as exc:
+            if is_refused(exc):
+                if pool.drop(used):
+                    continue
+                return None, None
             if exc.status_code in (400, 413):
                 return None, "rejected"
             if exc.status_code < 500:
@@ -218,15 +243,14 @@ async def _call_vision(
         except Exception:
             return None, None
         else:
-            trajectory.record_sub_call(model=model, response=response)
+            pool.succeeded(used)
+            trajectory.record_sub_call(model=used, response=response)
             choice = response.choices[0] if getattr(response, "choices", None) else None
             text = choice.message.content if choice is not None else None
             return (text if isinstance(text, str) else None), (getattr(choice, "finish_reason", None) if choice is not None else None)
 
-        delays = RATE_LIMIT_DELAYS if isinstance(last_exc, openai.RateLimitError) else RETRY_DELAYS
-        if attempt >= len(delays):
-            return None, None
-        delay = delays[attempt] * random.uniform(0.8, 1.2)
+        pool.failed(used, last_exc)
+        delay = pool.delay(last_exc, attempt)
         attempt += 1
         if deadline - time.monotonic() <= delay:
             return None, None
@@ -240,10 +264,11 @@ async def _transcribe_items(
     trajectory: TrajectoryLogger,
     deadline: float,
     items: list[tuple[str, int, str]],
+    pool: ModelPool,
 ) -> dict[tuple[str, int], str]:
     if not items or deadline <= time.monotonic():
         return {}
-    content, finish_reason = await _call_vision(client, model, trajectory, deadline, [b64 for _, _, b64 in items])
+    content, finish_reason = await _call_vision(client, model, trajectory, deadline, [b64 for _, _, b64 in items], pool)
     if content is None and finish_reason not in ("length", "rejected"):
         return {}
     if finish_reason != "length" and content is not None:
@@ -252,8 +277,8 @@ async def _transcribe_items(
     if len(items) == 1:
         return {}
     mid = len(items) // 2
-    out = await _transcribe_items(client, model, trajectory, deadline, items[:mid])
-    out.update(await _transcribe_items(client, model, trajectory, deadline, items[mid:]))
+    out = await _transcribe_items(client, model, trajectory, deadline, items[:mid], pool)
+    out.update(await _transcribe_items(client, model, trajectory, deadline, items[mid:], pool))
     return out
 
 
@@ -265,6 +290,7 @@ async def _transcribe_batch(
     trajectory: TrajectoryLogger,
     deadline: float,
     batch: list[tuple[str, int, str]],
+    pool: ModelPool,
 ) -> dict[tuple[str, int], str]:
     async with sem:
         if deadline <= time.monotonic():
@@ -285,7 +311,52 @@ async def _transcribe_batch(
                 continue
             finally:
                 tmp_path.unlink(missing_ok=True)
-        return await _transcribe_items(client, model, trajectory, deadline, loaded)
+        return await _transcribe_items(client, model, trajectory, deadline, loaded, pool)
+
+
+async def save_expiring_images(
+    messages: list[dict[str, Any]],
+    keep: int,
+    saved: dict[tuple[str, str], tuple[str, str]],
+    environment: BaseEnvironment,
+    deadline: float,
+    *,
+    client: AsyncOpenAI,
+    model: str,
+    trajectory: TrajectoryLogger,
+    pool: ModelPool,
+) -> None:
+    """Chép chữ các ảnh của đề sắp bị bỏ khỏi hội thoại vào `saved` và /tmp/doc_text/; lỗi thì bỏ qua, ảnh chỉ mất như trước."""
+    keys = {k for m in expiring_images(messages, keep) if (k := file_image(m)) is not None and k not in saved and not k[0].startswith("/tmp/")}
+    if not keys:
+        return
+    deadline = min(deadline, time.monotonic() + IMAGE_TEXT_BUDGET_SEC)
+    todo = sorted(keys)
+    try:
+        done = await _transcribe_items(client, model, trajectory, deadline, [(path, i, url.split(",", 1)[1]) for i, (path, url) in enumerate(todo)], pool)
+        texts = {key: done[(key[0], i)] for i, key in enumerate(todo) if done.get((key[0], i), "").strip()}
+        if not texts:
+            return
+        saved.update({key: (text, "") for key, text in texts.items()})
+        await environment.exec("mkdir -p /tmp/doc_text", timeout_sec=max(1, int(min(10, deadline - time.monotonic()))))
+        sem = asyncio.Semaphore(MAX_CONCURRENT_PAGES)
+        for key, text in texts.items():
+            if time.monotonic() < deadline:
+                await _upload_text(sem, environment, _txt_path(key[0]), text + "\n", deadline)
+                saved[key] = (text, _txt_path(key[0]))
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        return
+
+
+def _scan_hint(docs: list[dict[str, Any]]) -> str:
+    """Chỉ chỗ lưu ảnh của các trang scan vừa trả về; rỗng nếu mọi trang đều có lớp chữ."""
+    scans = [(doc["path"], p, text.img) for doc in docs if not doc.get("error") for p, text in sorted(doc["pages"].items()) if isinstance(text, ScanText)]
+    if not scans:
+        return ""
+    others = "" if len(scans) == 1 else "; trang khác đổi số sau `_p`" if len({s[0] for s in scans}) == 1 else "; trang và tệp khác: ls /tmp/doc_text/img"
+    return f"\n\n[Có trang scan do máy chép chữ, số có thể sai. Ảnh gốc để đối chiếu bằng view_image: {scans[0][2]} (trang {scans[0][1]}){others}]"
 
 
 def _format_result(docs: list[dict[str, Any]], *, force_full: bool = False) -> str:
@@ -328,10 +399,11 @@ def _format_result(docs: list[dict[str, Any]], *, force_full: bool = False) -> s
     out = f"[read_document]\n{body_out}" if body_out else "[read_document]"
     if unread_lines:
         out = f"{out}\n\n" + "\n".join(unread_lines)
-    if len(out) <= DOC_OUTPUT_LIMIT:
-        return out
+    scan_hint = _scan_hint(docs)
+    if len(out) + len(scan_hint) <= DOC_OUTPUT_LIMIT:
+        return out + scan_hint
     saved = _txt_path(docs[0]["path"]) if len(docs) == 1 else "/tmp/doc_text/<đường dẫn tệp, thay / bằng _>.txt"
-    hint = f"\nKết quả đã bị cắt; bản đầy đủ: {saved} (đọc bằng grep, cat)."
+    hint = f"\nKết quả đã bị cắt; bản đầy đủ: {saved} (đọc bằng grep, cat).{scan_hint}"
     return truncate_text(out, DOC_OUTPUT_LIMIT - len(hint)) + hint
 
 
@@ -345,6 +417,7 @@ async def read_document(
     trajectory: TrajectoryLogger,
     cache: dict[tuple[str, int], str],
     page_counts: dict[str, int],
+    pool: ModelPool | None = None,
 ) -> tuple[str, bool]:
     """Read PDF text layers and transcribe scanned pages via the vision model."""
     if extra := sorted(set(args) - {"path", "pages"}):
@@ -397,6 +470,7 @@ async def read_document(
 
     sem = asyncio.Semaphore(MAX_CONCURRENT_PAGES)
     scan_jobs: list[tuple[str, int, str]] = []
+    scan_imgs: dict[tuple[str, int], str] = {}
     for doc in docs:
         if doc.get("error"):
             continue
@@ -406,16 +480,17 @@ async def read_document(
             cache[(pdf_path, int(p_str))] = text
         for p_str, img_path in doc["scan_images"].items():
             scan_jobs.append((pdf_path, int(p_str), img_path))
+            scan_imgs[(pdf_path, int(p_str))] = img_path
 
     transcribed: set[str] = set()
     if scan_jobs:
         batches = [scan_jobs[i : i + PAGES_PER_CALL] for i in range(0, len(scan_jobs), PAGES_PER_CALL)]
         batch_results = await asyncio.gather(
-            *(_transcribe_batch(sem, environment, client, model, trajectory, deadline - TRANSCRIBE_RESERVE_SEC, batch) for batch in batches)
+            *(_transcribe_batch(sem, environment, client, model, trajectory, deadline - TRANSCRIBE_RESERVE_SEC, batch, pool or ModelPool([model])) for batch in batches)
         )
         for res_map in batch_results:
             for (pdf_path, p), text in res_map.items():
-                cache[(pdf_path, p)] = text
+                cache[(pdf_path, p)] = _scan_text(text, scan_imgs[(pdf_path, p)])
                 transcribed.add(pdf_path)
 
     formatted_docs: list[dict[str, Any]] = []

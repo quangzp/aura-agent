@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import shlex
 import tempfile
 import time
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
     from openai import AsyncOpenAI
 
+    from .llm import ModelPool
     from .screen import ScreenState
     from .trajectory import TrajectoryLogger
 
@@ -23,6 +25,27 @@ MAX_SHELL_TIMEOUT_SEC = 180
 MKDIR_TIMEOUT_SEC = 60
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 NOTES_LIMIT = 6000
+# Số ảnh giữ trong hội thoại: ảnh chụp màn hình chỉ cần bản mới nhất, ảnh tài liệu thì hay phải đối chiếu nhiều tấm.
+KEEP_SCREEN_IMAGES = 2
+KEEP_FILE_IMAGES = 6
+# Để script của model và /tmp/cong_cu dùng được openpyxl; container không cài sẵn.
+_PYTHONPATH = "export PYTHONPATH=/tmp/cong_cu/thu_vien.zip${PYTHONPATH:+:$PYTHONPATH}\n"
+# Model hay gõ tên công cụ như một lệnh shell.
+_TOOL_AS_CMD_RE = re.compile(r"(?:^|&&|\|\||[;\n])\s*(view_image|read_document|read_file|write_file|note|finish|screen)\s")
+# Phần lệnh chạy trước (có thể trống) rồi tới một lời gọi đọc tệp ở cuối, ví dụ "convert a.png b.png && view_image b.png".
+_READ_CMD_RE = re.compile(r"(?s)(?:(.*?)(?:&&|;|\n))?\s*(view_image|read_document|read_file)\s+([^\s;|&<>]+)\s*")
+CUT_NOTE = "\n[Kết quả dài nên phần giữa đã bị cắt, bạn CHƯA thấy phần đó. Đừng đoán: lọc lại bằng grep, sed -n hoặc script rồi xem tiếp.]"
+_GUI_BYPASS_RE = re.compile(r"(?i:\w\.local(?![\w-]))|\.gui_token")
+_GUI_BYPASS_ERR = (
+    "Error ({name}): bài này chỉ được làm qua màn hình. "
+    "Dùng công cụ `screen` để xem và thao tác, không gọi địa chỉ .local hay token bằng lệnh."
+)
+
+
+def gui_bypass(text: str) -> bool:
+    """Kiểm tra chuỗi có chạm tới tên miền .local hoặc tệp .gui_token không."""
+    return bool(_GUI_BYPASS_RE.search(text))
+
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -155,9 +178,28 @@ async def _run_shell(args: dict[str, Any], environment: BaseEnvironment, deadlin
     requested = min(max(1, int(raw_timeout)), MAX_SHELL_TIMEOUT_SEC)
     if (timeout := _exec_timeout(requested, deadline)) is None:
         return "Error (shell): đã hết thời gian thực hiện.", False
-    res = await environment.exec(f"bash -c {shlex.quote(command)}", timeout_sec=timeout)
-    out = f"exit_code: {res.return_code}\nstdout:\n{res.stdout or ''}\nstderr:\n{res.stderr or ''}"
-    return truncate_text(out, SHELL_OUTPUT_LIMIT), False
+    res = await environment.exec(f"bash -c {shlex.quote(_PYTHONPATH + command)}", timeout_sec=timeout)
+    full = f"exit_code: {res.return_code}\nstdout:\n{res.stdout or ''}\nstderr:\n{res.stderr or ''}"
+    out = full if len(full) <= SHELL_OUTPUT_LIMIT else truncate_text(full, SHELL_OUTPUT_LIMIT - len(CUT_NOTE)) + CUT_NOTE
+    # Harbor gộp stderr vào stdout nên phải tìm ở cả hai.
+    if "command not found" in full and (m := _TOOL_AS_CMD_RE.search(command)):
+        out += f"\n[`{m[1]}` là công cụ riêng, không phải lệnh shell: gọi thẳng công cụ đó.]"
+    return out, False
+
+
+def _redirect(name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Đưa lời gọi đọc tệp bị gọi sai chỗ về đúng công cụ; lời gọi khác giữ nguyên."""
+    if name == "shell" and isinstance(cmd := args.get("command"), str) and (m := _READ_CMD_RE.fullmatch(cmd)) and not m[1]:
+        name, args = m[2], {"path": m[3].strip("'\"")}
+    if name == "read_file" and isinstance(path := args.get("path"), str) and path.strip():
+        low = path.lower()
+        if low.endswith(".pdf"):
+            return "read_document", {"path": path}
+        if low.endswith((".png", ".jpg", ".jpeg")):
+            return "view_image", {"path": path}
+        q = shlex.quote(path)
+        return "shell", {"command": f"python3 /tmp/cong_cu/doc.py {q} 2>/dev/null || cat {q}"}
+    return name, args
 
 
 async def _write_file(args: dict[str, Any], environment: BaseEnvironment, deadline: float) -> tuple[str, bool]:
@@ -189,7 +231,7 @@ async def _write_file(args: dict[str, Any], environment: BaseEnvironment, deadli
 
 
 async def _view_image(
-    args: dict[str, Any], environment: BaseEnvironment, deadline: float
+    args: dict[str, Any], environment: BaseEnvironment, deadline: float, keep: int = KEEP_FILE_IMAGES
 ) -> tuple[str | list[dict[str, Any]], bool]:
     if extra := sorted(set(args) - {"path"}):
         return f"Error (view_image): tham số không hợp lệ: {', '.join(extra)}", False
@@ -219,7 +261,7 @@ async def _view_image(
         return f"Error (view_image): {path} không phải ảnh PNG hay JPEG; hãy dùng `convert` để chuyển sang PNG/JPEG hoặc thu nhỏ trước.", False
     b64 = base64.b64encode(data).decode("ascii")
     return [
-        {"type": "text", "text": f"Ảnh {path}"},
+        {"type": "text", "text": f"Ảnh {path}\nHội thoại chỉ giữ {keep} ảnh gần nhất: ghi ngay bằng `note` những gì cần dùng từ ảnh này."},
         {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
     ], False
 
@@ -258,6 +300,7 @@ async def execute_tool(
     doc_counts: dict[str, int] | None = None,
     notes: list[str] | None = None,
     screen_state: ScreenState | None = None,
+    pool: ModelPool | None = None,
 ) -> tuple[str | list[dict[str, Any]], bool]:
     """Parse and run a tool call; return `(output, finished)` without crashing on bad inputs or exec errors."""
     if name != "finish" and time.monotonic() >= deadline:
@@ -268,13 +311,27 @@ async def execute_tool(
         return f"Error ({name}): JSON tham số không hợp lệ: {exc}", False
     if not isinstance(args, dict):
         return f"Error ({name}): tham số phải là JSON object.", False
+    name, args = _redirect(name, args)
     try:
         if name == "shell":
+            if screen_state is not None and screen_state.http and isinstance(cmd := args.get("command"), str) and gui_bypass(cmd):
+                return _GUI_BYPASS_ERR.format(name=name), False
+            if isinstance(cmd := args.get("command"), str) and (m := _READ_CMD_RE.fullmatch(cmd)) and m[1] and "<<" not in m[1] and m[3].strip("'\"").startswith("/"):
+                # Chạy phần lệnh đứng trước; chạy được thì đọc tệp luôn trong cùng lượt.
+                before, _ = await _run_shell({**args, "command": m[1]}, environment, deadline)
+                if not before.startswith("exit_code: 0\n"):
+                    return before, False
+                return await execute_tool(
+                    m[2], json.dumps({"path": m[3].strip("'\"")}), environment, deadline, client, model, trajectory,
+                    doc_cache, doc_counts, notes, screen_state, pool,
+                )
             return await _run_shell(args, environment, deadline)
         if name == "write_file":
+            if screen_state is not None and screen_state.http and isinstance(content := args.get("content"), str) and gui_bypass(content):
+                return _GUI_BYPASS_ERR.format(name=name), False
             return await _write_file(args, environment, deadline)
         if name == "view_image":
-            return await _view_image(args, environment, deadline)
+            return await _view_image(args, environment, deadline, KEEP_FILE_IMAGES if screen_state is None else KEEP_SCREEN_IMAGES)
         if name == "read_document":
             if client is None or trajectory is None:
                 return "Error (read_document): thiếu client hoặc trajectory.", False
@@ -289,6 +346,7 @@ async def execute_tool(
                 trajectory=trajectory,
                 cache=doc_cache if doc_cache is not None else {},
                 page_counts=doc_counts if doc_counts is not None else {},
+                pool=pool,
             )
         if name == "note":
             return _note(args, notes if notes is not None else [])

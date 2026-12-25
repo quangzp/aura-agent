@@ -159,11 +159,21 @@ async def main():
     compact_history(msgs); compact_history(msgs)
     check("compaction keeps 4 newest read_document", [m["content"].startswith("[read_document]") for m in msgs[:6]] == [False, False, True, True, True, True] and "/tmp/doc_text/" in msgs[0]["content"], [m["content"][:20] for m in msgs[:6]])
     from harness.documents import _format_result, _transcribe_items
+    from harness.llm import ModelPool
+    from harness.documents import DOC_OUTPUT_LIMIT, _scan_text
+
+    scan = lambda n, size=1: {i: _scan_text("y" * size, f"/tmp/doc_text/img/_app_x.pdf_p{i}.png") for i in range(1, n + 1)}
+    doc = lambda pages, path="/app/x.pdf": {"path": path, "num_pages": len(pages), "target_pages": sorted(pages), "pages": pages}
+    one, many = _format_result([doc(scan(1))]), _format_result([doc(scan(3))])
+    big = _format_result([doc(scan(3, 5000))], force_full=True)
+    two = _format_result([doc(scan(1)), doc({1: "chữ"}, "/app/y.pdf"), doc(scan(1), "/app/z.pdf")])
+    check("scan pages point to their images", all("view_image: /tmp/doc_text/img/_app_x.pdf_p1.png (trang 1)" in o for o in (one, many, big, two)) and "đổi số" not in one and "đổi số sau `_p`" in many and "ls /tmp/doc_text/img" in two and len(big) <= DOC_OUTPUT_LIMIT and "bản đầy đủ" in big, (len(big), one))
+    check("text pages have no scan hint", "scan" not in _format_result([doc({1: "chữ"})]))
     out = _format_result([{"path": "/app/x.pdf", "num_pages": 3, "target_pages": [1, 2, 3], "pages": {i: "y" * 5000 for i in (1, 2, 3)}}], force_full=True)
     check("read_document: truncated result names the txt file", len(out) <= 8000 and "/tmp/doc_text/_app_x.pdf.txt" in out, (len(out), out[-150:]))
     import time as _t
     REQUESTS.clear()
-    got = await _transcribe_items(None, "m", None, _t.monotonic() - 1, [("a", 1, "b")])
+    got = await _transcribe_items(None, "m", None, _t.monotonic() - 1, [("a", 1, "b")], ModelPool(["m"]))
     check("read_document: no vision call past its cutoff", got == {} and not REQUESTS)
     (root / "c_up.PDF").write_bytes(b"%PDF"); PAGES["c_up.PDF"] = ["Chữ hoa đuôi PDF vẫn phải được đọc đầy đủ"]; PAGES["a_scan.pdf"] = [""]
     env, ctx, exc, _ = await run([call("r1", path=root.as_posix()), reply("MOT"), fin], D())

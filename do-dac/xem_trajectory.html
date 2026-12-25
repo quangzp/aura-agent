@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xem trajectory</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(oklch(0.985 0.004 230), oklch(0.19 0.012 240));
+  --panel: light-dark(oklch(0.955 0.008 230), oklch(0.235 0.014 240));
+  --code: light-dark(oklch(0.97 0.006 230), oklch(0.16 0.012 240));
+  --line: light-dark(oklch(0.87 0.012 230), oklch(0.34 0.016 240));
+  --ink: light-dark(oklch(0.24 0.02 240), oklch(0.93 0.008 230));
+  --soft: light-dark(oklch(0.46 0.022 240), oklch(0.73 0.016 230));
+  --accent: light-dark(oklch(0.45 0.11 240), oklch(0.78 0.1 230));
+  --accent-bg: light-dark(oklch(0.92 0.035 235), oklch(0.31 0.045 240));
+  --good: light-dark(oklch(0.43 0.11 150), oklch(0.8 0.13 150));
+  --bad: light-dark(oklch(0.48 0.17 27), oklch(0.78 0.13 27));
+  --bad-bg: light-dark(oklch(0.95 0.025 27), oklch(0.27 0.05 27));
+  --warn: light-dark(oklch(0.46 0.1 70), oklch(0.83 0.11 80));
+  --hit: light-dark(oklch(0.9 0.13 95), oklch(0.45 0.09 95));
+  --flash: light-dark(oklch(0.72 0.13 75), oklch(0.77 0.13 78));
+  --swift: light-dark(oklch(0.55 0.12 240), oklch(0.67 0.12 238));
+  --pro: light-dark(oklch(0.5 0.15 330), oklch(0.7 0.14 330));
+  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html { scrollbar-color: var(--line) transparent; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 0.9375rem/1.5 system-ui, "Segoe UI", sans-serif; accent-color: var(--accent); }
+::selection { background: var(--accent-bg); }
+main { max-width: 90rem; margin: 0 auto; padding: 1.25rem 1.5rem 5rem; }
+h1 { font-size: 1.375rem; line-height: 1.3; margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.0625rem; margin: 2rem 0 0.5rem; }
+p { margin: 0 0 0.75rem; max-width: 72ch; }
+a { color: var(--accent); text-underline-offset: 0.2em; }
+.soft { color: var(--soft); }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.good { color: var(--good); font-weight: 600; }
+.bad { color: var(--bad); font-weight: 600; }
+.warn { color: var(--warn); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+button, select, input[type=search] {
+  font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0.375rem 0.625rem; min-height: 2.25rem;
+}
+button { cursor: pointer; }
+button:hover:not(:disabled), select:hover { border-color: var(--soft); }
+button:active:not(:disabled) { background: var(--accent-bg); }
+button:disabled { color: var(--soft); cursor: not-allowed; background: var(--panel); }
+button.main:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button[aria-pressed=true] { background: var(--accent-bg); border-color: var(--accent); }
+input::placeholder { color: var(--soft); opacity: 1; }
+
+.tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 1rem 0; }
+.tools input[type=search] { flex: 1 1 14rem; min-width: 0; }
+.tools label { display: inline-flex; align-items: center; gap: 0.375rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 0.4375rem 0.625rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; white-space: nowrap; }
+th button { border: 0; background: none; padding: 0; min-height: 0; font-weight: 600; }
+th button:hover { color: var(--accent); }
+th[aria-sort=ascending] button, th[aria-sort=descending] button { text-decoration: underline; text-underline-offset: 0.25em; }
+th.num button { width: 100%; text-align: right; }
+#list tbody tr:hover { background: var(--panel); }
+#list td.task { min-width: 15rem; }
+#list td.task a { font-weight: 600; }
+.keep { white-space: nowrap; }
+.flags { min-width: 12rem; color: var(--soft); }
+.empty { padding: 2.5rem 0; }
+
+.facts { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin: 0.5rem 0 1rem; padding: 0; }
+.facts div { display: flex; gap: 0.375rem; }
+.facts dt { color: var(--soft); }
+.facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.strip { display: flex; height: 2.25rem; gap: 1px; margin: 0.25rem 0 0; }
+.strip button { min-width: 3px; min-height: 0; padding: 0; border: 0; border-radius: 0; flex: 1 1 0; }
+.strip button:hover { filter: brightness(1.2); }
+.strip .err { box-shadow: inset 0 -0.5rem 0 var(--bad); }
+.ticks { position: relative; height: 0.625rem; }
+.ticks i { position: absolute; top: 2px; width: 2px; height: 0.5rem; background: var(--bad); }
+.ticks i.dup { background: var(--soft); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; color: var(--soft); font-size: 0.8125rem; margin: 0.375rem 0 0; }
+.legend span { display: inline-flex; align-items: center; gap: 0.375rem; }
+.legend b { width: 0.75rem; height: 0.75rem; }
+.legend b.tick { width: 2px; }
+.v-flash { background: var(--flash); } .v-swift { background: var(--swift); } .v-pro { background: var(--pro); }
+
+details { border: 1px solid var(--line); border-radius: 6px; margin: 0.5rem 0; }
+summary { cursor: pointer; padding: 0.5rem 0.75rem; font-weight: 600; }
+summary:hover { background: var(--panel); }
+details > .in { padding: 0 0.75rem 0.75rem; }
+pre { margin: 0.25rem 0; padding: 0.5rem 0.625rem; background: var(--code); border: 1px solid var(--line); border-radius: 4px; font: 0.8125rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.clip { max-height: 15rem; overflow: hidden; }
+.more { min-height: 0; padding: 0.125rem 0.5rem; font-size: 0.8125rem; }
+
+.step { padding: 0.75rem 0 1rem; border-top: 1px solid var(--line); scroll-margin-top: 0.5rem; }
+.step:target, .step.focus { background: var(--accent-bg); outline: 0.5rem solid var(--accent-bg); }
+.step header { display: flex; flex-wrap: wrap; gap: 0.125rem 1rem; align-items: baseline; color: var(--soft); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.step header strong { color: var(--ink); font-size: 0.9375rem; }
+.dot { display: inline-block; width: 0.625rem; height: 0.625rem; margin-right: 0.375rem; }
+.say { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.375rem 0; max-width: 85ch; }
+.call { margin-top: 0.5rem; }
+.call > span { font-weight: 600; }
+.call pre.err { background: var(--bad-bg); border-color: var(--bad); }
+.event { color: var(--soft); font-size: 0.8125rem; padding: 0.375rem 0; border-top: 1px dashed var(--line); }
+mark { background: var(--hit); color: inherit; }
+
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; }
+.split { border: 1px solid var(--warn); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.5rem 0; }
+#pick { display: none; }
+@media (max-width: 50rem) {
+  main { padding: 1rem 1rem 4rem; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  #pick { display: flex; }
+  .pair[data-show="0"] > :nth-child(2), .pair[data-show="1"] > :nth-child(1) { display: none; }
+  button, select, input[type=search], summary { min-height: 2.75rem; }
+  .strip button, .more, th button { min-height: 0; }
+}
+</style>
+</head>
+<body>
+<main id="app"><p>Đang mở…</p></main>
+<!--DATA-->
+<script>
+"use strict";
+const DATA = document.getElementById("runs");
+if (!DATA) {
+  document.getElementById("app").innerHTML = `<h1>Đây là tệp khuôn, chưa có dữ liệu</h1>
+  <p>Trang có dữ liệu là <a href="xem/trajectory.html">do-dac/xem/trajectory.html</a>.</p>
+  <p>Nếu chưa có trang đó, đứng ở gốc dự án và chạy:</p><pre>kit\\.venv\\Scripts\\python.exe do-dac\\xem_trajectory.py kit\\jobs</pre>`;
+  throw new Error("Tệp khuôn, chưa có dữ liệu");
+}
+const RUNS = JSON.parse(DATA.textContent);
+RUNS.forEach((r, i) => r.i = i);
+const app = document.getElementById("app");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const nf = new Intl.NumberFormat("vi-VN");
+const kilo = n => n >= 1e6 ? nf.format(Math.round(n / 1e4) / 100) + " triệu" : nf.format(Math.round(n / 1e3)) + " nghìn";
+const sec1 = n => nf.format(Math.round(n * 10) / 10);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem("traj." + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("traj." + k, JSON.stringify(v)); } catch {} },
+};
+let marks = store.get("marks", {});
+const state = {q: "", job: "", group: "", result: "", flag: "", sort: "task", dir: 1, sel: []};
+let listScroll = 0;
+
+const cache = new Map();
+async function detail(i) {
+  if (!cache.has(i)) {
+    const raw = Uint8Array.from(atob(document.getElementById("d" + i).textContent), c => c.charCodeAt(0));
+    const s = new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"));
+    cache.set(i, JSON.parse(await new Response(s).text()));
+  }
+  return cache.get(i);
+}
+
+/* Điểm thật của bộ chấm được ưu tiên; bài không có bộ chấm thì dùng đánh dấu của người xem. */
+function verdict(r) {
+  if (r.reward != null) return r.reward >= 1 ? "dung" : "sai";
+  return marks[r.id] || "chua";
+}
+function verdictHtml(r) {
+  const v = verdict(r);
+  if (r.reward != null) return `<span class="${v === "dung" ? "good" : "bad"}">${v === "dung" ? "Đúng" : "Sai"} ${nf.format(Math.round(r.reward * 1000) / 1000)}</span>`;
+  return v === "dung" ? '<span class="good">Đúng, tự chấm</span>' : v === "sai" ? '<span class="bad">Sai, tự chấm</span>' : '<span class="soft">Chưa chấm</span>';
+}
+const FLAGS = {
+  late: ["Hết giờ", r => r.sec >= 565 || r.stop === "TimeoutError"],
+  missing: ["Thiếu tệp kết quả", r => r.missing.length > 0],
+  crash: ["Harness lỗi", r => !!r.crash || (!!r.stop && r.stop !== "TimeoutError")],
+  gw: ["Cổng lỗi", r => r.n429 + r.gwErr > 0],
+  dup: ["Gửi trùng", r => r.dup > 0],
+  cut: ["Trả lời bị cắt", r => r.cut > 0],
+};
+function flagText(r) {
+  const o = [];
+  if (FLAGS.late[1](r)) o.push('<span class="bad">hết giờ</span>');
+  if (r.missing.length) o.push(`<span class="bad">thiếu ${esc(r.missing.join(", "))}</span>`);
+  if (FLAGS.crash[1](r)) o.push(`<span class="bad">harness lỗi: ${esc(r.crash || r.stop)}</span>`);
+  if (r.n429) o.push(`429: ${r.n429}`);
+  if (r.gwErr) o.push(`cổng lỗi: ${r.gwErr}`);
+  if (r.dup) o.push(`gửi trùng: ${r.dup}`);
+  if (r.cut) o.push(`<span class="warn">bị cắt: ${r.cut}</span>`);
+  if (r.errSteps) o.push(`bước lỗi: ${r.errSteps}`);
+  return o.join(", ");
+}
+const modelText = r => Object.entries(r.models).sort((a, b) => b[1] - a[1]).map(([m, n]) => `${esc(m)} ${n}`).join(", ");
+
+const COLS = [
+  ["task", "Bài", r => r.task], ["job", "Lượt chạy", r => r.job], ["result", "Kết quả", r => r.reward ?? ({sai: -2, dung: 1, chua: -1})[verdict(r)]],
+  ["steps", "Bước", r => r.steps, 1], ["sec", "Giây", r => r.sec, 1], ["cost", "Token quy đổi", r => r.cost, 1], ["models", "Model theo bước", modelText],
+];
+function visible() {
+  const q = state.q.trim().toLowerCase();
+  const get = COLS.find(c => c[0] === state.sort)[2];
+  return RUNS.filter(r => (!q || (r.task + " " + r.job).toLowerCase().includes(q)) && (!state.job || r.job === state.job) && (!state.group || r.group === state.group)
+    && (!state.result || verdict(r) === state.result) && (!state.flag || FLAGS[state.flag][1](r)))
+    .sort((a, b) => { const x = get(a), y = get(b); return state.dir * (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "vi")) || a.i - b.i; });
+}
+const opts = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(t)}</option>`).join("");
+const uniq = k => [...new Set(RUNS.map(r => r[k]))].sort();
+
+function showList() {
+  document.title = "Xem trajectory";
+  app.innerHTML = `<h1>Các lượt chạy</h1><p id="sum" class="soft" aria-live="polite"></p>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Tìm theo tên bài hoặc lượt chạy" aria-label="Tìm" value="${esc(state.q)}">
+    <select id="job" aria-label="Lượt chạy">${opts([["", "Mọi lượt chạy"], ...uniq("job").map(j => [j, j])], state.job)}</select>
+    <select id="group" aria-label="Nhóm bài">${opts([["", "Mọi nhóm"], ...uniq("group").map(g => [g, "Nhóm " + g])], state.group)}</select>
+    <select id="result" aria-label="Kết quả">${opts([["", "Mọi kết quả"], ["sai", "Sai"], ["dung", "Đúng"], ["chua", "Chưa chấm"]], state.result)}</select>
+    <select id="flag" aria-label="Dấu hiệu">${opts([["", "Mọi dấu hiệu"], ...Object.entries(FLAGS).map(([k, v]) => [k, v[0]])], state.flag)}</select>
+    <button id="cmp" class="main"></button>
+  </div>
+  <div class="scroll"><table id="list"><thead><tr><th><span class="soft">So</span></th>${COLS.map(([k, t, , n]) => `<th data-k="${k}"${n ? ' class="num"' : ""}><button>${t}</button></th>`).join("")}<th>Dấu hiệu</th></tr></thead><tbody></tbody></table></div>
+  <div id="none" class="empty" hidden><p>Không có lượt chạy nào khớp bộ lọc.</p><button id="clear">Bỏ bộ lọc</button></div>`;
+  const body = app.querySelector("tbody"), $ = id => document.getElementById(id);
+  function draw() {
+    const rows = visible();
+    body.innerHTML = rows.map(r => `<tr><td><input type="checkbox" data-i="${r.i}" aria-label="Chọn ${esc(r.task)} của ${esc(r.job)} để so sánh"${state.sel.includes(r.i) ? " checked" : ""}></td>
+      <td class="task"><a href="#/xem/${r.i}">${esc(r.task)}</a></td><td class="keep">${esc(r.job)}</td><td class="keep">${verdictHtml(r)}</td>
+      <td class="num">${r.steps}</td><td class="num">${r.sec}</td><td class="num">${kilo(r.cost)}</td><td>${modelText(r)}</td><td class="flags">${flagText(r)}</td></tr>`).join("");
+    const good = rows.filter(r => verdict(r) === "dung").length, bad = rows.filter(r => verdict(r) === "sai").length;
+    const cost = rows.reduce((a, r) => a + r.cost, 0);
+    $("sum").textContent = `${rows.length} lượt: ${good} đúng, ${bad} sai, ${rows.length - good - bad} chưa chấm.` + (rows.length ? ` Trung bình ${kilo(cost / rows.length)} token quy đổi mỗi lượt.` : "");
+    $("none").hidden = rows.length > 0;
+    app.querySelector(".scroll").hidden = !rows.length;
+    app.querySelectorAll("th[data-k]").forEach(th => th.setAttribute("aria-sort", th.dataset.k === state.sort ? (state.dir > 0 ? "ascending" : "descending") : "none"));
+    $("cmp").disabled = state.sel.length !== 2;
+    $("cmp").textContent = state.sel.length === 2 ? "So sánh hai lượt" : `Chọn ${2 - state.sel.length} lượt để so sánh`;
+  }
+  $("q").oninput = e => { state.q = e.target.value; draw(); };
+  for (const k of ["job", "group", "result", "flag"]) $(k).onchange = e => { state[k] = e.target.value; draw(); };
+  $("clear").onclick = () => { Object.assign(state, {q: "", job: "", group: "", result: "", flag: ""}); showList(); };
+  $("cmp").onclick = () => location.hash = `#/so/${state.sel[0]}/${state.sel[1]}`;
+  app.querySelector("thead").onclick = e => {
+    const th = e.target.closest("th[data-k]");
+    if (!th || !e.target.closest("button")) return;
+    if (state.sort === th.dataset.k) state.dir *= -1; else { state.sort = th.dataset.k; state.dir = th.classList.contains("num") ? -1 : 1; }
+    draw();
+  };
+  body.onchange = e => {
+    const i = +e.target.dataset.i;
+    state.sel = e.target.checked ? [...state.sel, i].slice(-2) : state.sel.filter(x => x !== i);
+    body.querySelectorAll("input").forEach(b => b.checked = state.sel.includes(+b.dataset.i));
+    $("cmp").disabled = state.sel.length !== 2;
+    $("cmp").textContent = state.sel.length === 2 ? "So sánh hai lượt" : `Chọn ${2 - state.sel.length} lượt để so sánh`;
+  };
+  draw();
+  scrollTo(0, listScroll);
+}
+
+function facts(r) {
+  const f = [["Kết quả", verdictHtml(r)], ["Bước", r.steps], ["Thời gian", r.sec + " giây"], ["Token quy đổi", kilo(r.cost)], ["Model", modelText(r)]];
+  const fl = flagText(r);
+  if (fl) f.push(["Dấu hiệu", fl]);
+  return `<dl class="facts">${f.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+}
+function strip(d, pre) {
+  const total = Math.max(1, d.steps.at(-1)?.to || 0, ...d.gateway.map(e => e.sec));
+  const used = [...new Set(d.steps.map(s => s.model))];
+  return `<div class="ticks">${d.gateway.map(e => `<i class="${e.event === "gửi trùng" ? "dup" : ""}" style="left:${(100 * e.sec / total).toFixed(2)}%" title="${esc(e.event)} ${esc(e.model)}, giây ${Math.round(e.sec)}"></i>`).join("")}</div>
+  <div class="strip">${d.steps.map(s => `<button class="${esc(s.model)}${s.calls.some(c => c.err) ? " err" : ""}" style="flex-grow:${Math.max(0.1, s.to - s.from).toFixed(1)}" data-go="${pre}${s.n}" aria-label="Tới bước ${s.n}" title="Bước ${s.n}: ${esc(s.calls.map(c => c.name).join(", ") || "không gọi công cụ")}, ${sec1(s.to - s.from)} giây"></button>`).join("")}</div>
+  <div class="legend">${used.map(m => `<span><b class="${esc(m)}"></b>${esc(m)}</span>`).join("")}<span><b style="background:var(--bad)"></b>đáy đỏ: có lệnh lỗi</span>${d.gateway.length ? '<span><b class="tick" style="background:var(--bad)"></b>cổng báo lỗi</span><span><b class="tick" style="background:var(--soft)"></b>gửi trùng</span>' : ""}<span>Bề rộng là thời gian của bước. Bấm để tới bước đó.</span></div>`;
+}
+function hi(text, q) {
+  const t = String(text ?? "");
+  if (!q) return esc(t);
+  const low = t.toLowerCase(); let o = "", at = 0, p;
+  if (low.length !== t.length) return esc(t);
+  while ((p = low.indexOf(q, at)) >= 0) { o += esc(t.slice(at, p)) + "<mark>" + esc(t.slice(p, p + q.length)) + "</mark>"; at = p + q.length; }
+  return o + esc(t.slice(at));
+}
+function argText(c) {
+  let a; try { a = JSON.parse(c.args); } catch { return c.args; }
+  if (!a || typeof a !== "object") return c.args;
+  const ks = Object.keys(a);
+  if (ks.length === 1 && typeof a[ks[0]] === "string") return a[ks[0]];
+  if (c.name === "shell" && typeof a.command === "string") return a.command + ks.filter(k => k !== "command").map(k => `\n# ${k}: ${a[k]}`).join("");
+  return ks.map(k => { const v = typeof a[k] === "string" ? a[k] : JSON.stringify(a[k]); return `${k}: ${v.includes("\n") ? "\n" : ""}${v}`; }).join("\n");
+}
+function block(text, q, cls = "") {
+  const t = String(text ?? ""), long = t.split("\n").length > 11 || t.length > 1400;
+  const open = q && t.toLowerCase().includes(q);
+  return `<pre class="${cls}${long && !open ? " clip" : ""}">${hi(t, q)}</pre>` + (long && !open ? '<button class="more">Hiện hết</button>' : "");
+}
+function stepHtml(s, q, pre) {
+  return `<section class="step" id="${pre}${s.n}"><header><strong>Bước ${s.n}</strong><span>giây ${Math.round(s.from)} đến ${Math.round(s.to)}, mất ${sec1(s.to - s.from)}</span><span><i class="dot ${esc(s.model)}"></i>${esc(s.model)}</span><span>vào ${nf.format(s.in)}, ra ${nf.format(s.out)} token</span>${s.cut ? '<span class="warn">trả lời bị cắt vì quá dài</span>' : ""}</header>
+  ${s.text ? `<div class="say">${hi(s.text, q)}</div>` : ""}
+  ${s.calls.map(c => `<div class="call"><span>${esc(c.name)}</span>${block(argText(c), q)}${c.result == null ? '<p class="soft">Không có kết quả được ghi lại.</p>' : block(c.result, q, c.err ? "err" : "")}</div>`).join("")}
+  ${s.subs.length ? `<details><summary>${s.subs.length} lượt gọi phụ để chép chữ</summary><div class="in">${s.subs.map(x => `<p class="soft">${esc(x.model)}, vào ${nf.format(x.in || 0)} token</p>${block(x.text, q)}`).join("")}</div></details>` : ""}</section>`;
+}
+const stepText = s => [s.text, ...s.calls.flatMap(c => [c.name, c.args, argText(c), c.result]), ...s.subs.map(x => x.text)].join("\n").toLowerCase();
+function stepsHtml(d, q, only, pre) {
+  let o = "", g = 0, shown = 0;
+  const ev = [...d.gateway].sort((a, b) => a.sec - b.sec);
+  for (const s of d.steps) {
+    const mine = [];
+    while (g < ev.length && ev[g].sec <= s.to) mine.push(ev[g++]);
+    if ((q && !stepText(s).includes(q)) || (only && !s.cut && !s.calls.some(c => c.err))) continue;
+    if (mine.length) o += `<div class="event">Trong lúc chờ bước ${s.n}: ${mine.map(e => `${esc(e.event)} ${esc(e.model)} ở giây ${Math.round(e.sec)}`).join("; ")}</div>`;
+    o += stepHtml(s, q, pre); shown++;
+  }
+  return [o || '<p class="empty">Không có bước nào khớp.</p>', shown];
+}
+function resultHtml(d) {
+  const o = [];
+  if (d.checks.length) o.push(`<h2>Bộ chấm</h2><div class="scroll"><table><thead><tr><th>Mục</th><th class="num">Điểm</th><th class="num">Trọng số</th><th>Ghi chú</th></tr></thead><tbody>${d.checks.map(c => `<tr><td>${esc(c.name)}</td><td class="num ${c.score >= 1 ? "good" : "bad"}">${nf.format(c.score)}</td><td class="num">${nf.format(c.weight ?? 0)}</td><td>${esc(c.note)}</td></tr>`).join("")}</tbody></table></div>`);
+  o.push("<h2>Tệp kết quả</h2>" + (d.files.length ? d.files.map(f => `<p class="soft">${esc(f.name)}, ${nf.format(f.size)} byte</p>${f.text == null ? "<p>Tệp nhị phân, không hiện ở đây.</p>" : block(f.text, "")}`).join("") : "<p>Không có tệp nào trong /app/output.</p>"));
+  if (d.diffTotal) o.push(`<details><summary>Thay đổi trong phần mềm của bài: ${d.diffTotal} dòng</summary><div class="in">${d.diff.map(x => {
+    const n = x.row || {}, b = x.old || {}, op = {insert: "thêm", update: "sửa", delete: "xóa"}[x.op] || x.op;
+    const ks = x.op === "update" ? Object.keys(n).filter(k => JSON.stringify(n[k]) !== JSON.stringify(b[k])) : Object.keys(x.op === "delete" ? b : n);
+    const id = n.id ?? b.id ?? "";
+    return `<p class="soft">${esc(op)} ${esc(x.table)} ${esc(id)}</p>${block(ks.map(k => x.op === "update" ? `${k}: ${JSON.stringify(b[k])} thành ${JSON.stringify(n[k])}` : `${k}: ${JSON.stringify((x.op === "delete" ? b : n)[k])}`).join("\n"), "")}`;
+  }).join("")}${d.diffTotal > d.diff.length ? `<p>Chỉ hiện ${d.diff.length} dòng đầu.</p>` : ""}</div></details>`);
+  return o.join("");
+}
+const taskHtml = d => `<details><summary>Đề bài</summary><div class="in">${d.instruction ? `<pre>${esc(d.instruction)}</pre>` : "<p>Không tìm thấy instruction.md của bài này trên máy.</p>"}</div></details>`;
+
+async function showRun(i, at) {
+  const r = RUNS[i], d = await detail(i);
+  document.title = `${r.task} (${r.job})`;
+  const same = RUNS.filter(x => x.task === r.task && x.i !== i);
+  app.innerHTML = `<p><a href="#/">Các lượt chạy</a></p><h1>${esc(r.task)}</h1><p class="soft">${esc(r.id)}${r.at ? ", chạy lúc " + esc(new Date(r.at).toLocaleString("vi-VN")) : ""}</p>${facts(r)}
+  <div class="tools">
+    ${r.reward == null ? `<span>Bạn chấm:</span><button data-mark="dung" aria-pressed="${marks[r.id] === "dung"}">Đúng</button><button data-mark="sai" aria-pressed="${marks[r.id] === "sai"}">Sai</button>` : ""}
+    ${same.length ? `<select id="with" aria-label="So với lượt khác của bài này"><option value="">So với lượt khác của bài này</option>${same.map(x => `<option value="${x.i}">${esc(x.job)}, ${x.steps} bước, ${x.sec} giây</option>`).join("")}</select>` : ""}
+  </div>
+  ${strip(d, "b")}${taskHtml(d)}${resultHtml(d)}
+  <h2>Các bước</h2>
+  <div class="tools"><input type="search" id="sq" placeholder="Tìm trong các bước" aria-label="Tìm trong các bước"><label><input type="checkbox" id="only"> Chỉ bước có lỗi</label><span id="cnt" class="soft" aria-live="polite"></span></div>
+  <div id="steps"></div>`;
+  const $ = id => document.getElementById(id);
+  const draw = () => {
+    const [h, n] = stepsHtml(d, $("sq").value.trim().toLowerCase(), $("only").checked, "b");
+    $("steps").innerHTML = h; $("cnt").textContent = `${n}/${d.steps.length} bước`;
+  };
+  let t; $("sq").oninput = () => { clearTimeout(t); t = setTimeout(draw, 150); };
+  $("only").onchange = draw;
+  if ($("with")) $("with").onchange = e => e.target.value && (location.hash = `#/so/${i}/${e.target.value}`);
+  app.querySelectorAll("[data-mark]").forEach(b => b.onclick = () => {
+    if (marks[r.id] === b.dataset.mark) delete marks[r.id]; else marks[r.id] = b.dataset.mark;
+    store.set("marks", marks);
+    app.querySelectorAll("[data-mark]").forEach(x => x.setAttribute("aria-pressed", marks[r.id] === x.dataset.mark));
+    app.querySelector(".facts dd").innerHTML = verdictHtml(r);
+  });
+  draw(); scrollTo(0, 0);
+}
+
+async function showPair(i, j) {
+  const rs = [RUNS[i], RUNS[j]], ds = await Promise.all([detail(i), detail(j)]);
+  document.title = "So sánh hai lượt";
+  const key = s => JSON.stringify(s.calls.map(c => [c.name, c.args]));
+  let k = 0; while (k < Math.min(ds[0].steps.length, ds[1].steps.length) && key(ds[0].steps[k]) === key(ds[1].steps[k])) k++;
+  const same = rs[0].task === rs[1].task;
+  app.innerHTML = `<p><a href="#/">Các lượt chạy</a></p><h1>${same ? esc(rs[0].task) : "So sánh hai lượt"}</h1>
+  <p>${!same ? "Hai lượt này là hai bài khác nhau." : k ? `Hai lượt gọi công cụ giống hệt nhau trong ${k} bước đầu, khác từ bước ${k + 1}.` : "Hai lượt gọi công cụ khác nhau ngay từ bước 1."}</p>
+  ${same ? taskHtml(ds[0]) : ""}
+  <div class="tools" id="pick">${rs.map((r, n) => `<button data-n="${n}" aria-pressed="${n === 0}">${esc(r.job)}</button>`).join("")}</div>
+  <div class="pair" data-show="0">${rs.map((r, n) => `<div><h2><a href="#/xem/${r.i}">${esc(r.job)}</a>${same ? "" : " " + esc(r.task)}</h2>${facts(r)}${strip(ds[n], "c" + n + "-")}${resultHtml(ds[n])}<h2>Các bước</h2>${stepsHtml(ds[n], "", false, "c" + n + "-")[0]}</div>`).join("")}</div>`;
+  const pair = app.querySelector(".pair");
+  app.querySelectorAll("#pick button").forEach(b => b.onclick = () => { pair.dataset.show = b.dataset.n; app.querySelectorAll("#pick button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+  if (same) rs.forEach((_, n) => document.getElementById(`c${n}-${ds[n].steps[k]?.n}`)?.insertAdjacentHTML("beforebegin", '<div class="split">Từ đây hai lượt làm khác nhau</div>'));
+  scrollTo(0, 0);
+}
+
+app.addEventListener("click", e => {
+  const more = e.target.closest(".more");
+  if (more) { more.previousElementSibling.classList.remove("clip"); more.remove(); return; }
+  const go = e.target.closest("[data-go]");
+  if (go) {
+    const el = document.getElementById(go.dataset.go);
+    if (!el) return;
+    app.querySelectorAll(".focus").forEach(x => x.classList.remove("focus"));
+    el.classList.add("focus"); el.scrollIntoView({block: "start"});
+  }
+});
+let prevHash = "";
+async function route() {
+  if (/^(#\/)?$/.test(prevHash)) listScroll = scrollY;
+  const h = location.hash, m = h.match(/^#\/(xem|so)\/(\d+)(?:\/(\d+))?$/);
+  prevHash = h;
+  try {
+    if (m && RUNS[m[2]] && m[1] === "xem") await showRun(+m[2]);
+    else if (m && RUNS[m[2]] && RUNS[m[3]]) await showPair(+m[2], +m[3]);
+    else showList();
+  } catch (err) {
+    app.innerHTML = `<p><a href="#/">Các lượt chạy</a></p><h1>Không mở được lượt chạy này</h1><p>${esc(err.message)}. Hãy mở bằng Chrome, Edge hoặc Firefox bản mới, hoặc tạo lại trang bằng xem_trajectory.py.</p>`;
+  }
+}
+addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

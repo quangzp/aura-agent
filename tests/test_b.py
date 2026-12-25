@@ -130,22 +130,28 @@ async def main():
     check("step budget sends wrap-up once", sum("Sắp hết" in u for u in users) == 1, users)
     L.MAX_MODEL_CALLS = 60
 
-    L.WRAP_UP_AT_SEC = 0
-    _, _, exc, _ = await run([error(500, "internal_error")])
-    check("late gateway error ends cleanly", exc is None, repr(exc))
-    L.WRAP_UP_AT_SEC = 480.0
+    from harness import llm
+    old = llm.RETRY_DELAYS, llm.MIN_CALL_SEC, L.TASK_BUDGET_SEC
+    llm.RETRY_DELAYS, llm.MIN_CALL_SEC, L.TASK_BUDGET_SEC = (0.02,), 0.2, 2.0
+    _, _, exc, _ = await run([reply(calls=[("a", "shell", '{"command": "ls"}')]), error(500, "internal_error")])
+    llm.RETRY_DELAYS, llm.MIN_CALL_SEC, L.TASK_BUDGET_SEC = old
+    check("gateway error after some work ends cleanly", exc is None, repr(exc))
 
     class I(Env):
         async def download_file(self, source_path, target_path):
             data = b"\x89PNG\r\n\x1a\n" + b"0" * 100 if source_path.endswith(".png") else b"hello"
             Path(target_path).write_bytes(data)
 
-    one = lambda i, p="/a.png": reply(calls=[(f"i{i}", "view_image", json.dumps({"path": p}))])
-    _, _, exc, traj = await run([one(1, "/1.png"), one(2, "/2.png"), one(3), one(4, "/a.txt"), reply(calls=[("f", "finish", '{"summary": ""}')])], I())
+    one = lambda i, p="/tmp/a.png": reply(calls=[(f"i{i}", "view_image", json.dumps({"path": p}))])
+    _, _, exc, traj = await run([*[one(n, f"/tmp/{n}.png") for n in range(1, 8)], one(8), one(9, "/a.txt"), reply(calls=[("f", "finish", '{"summary": ""}')])], I())
     tm = tool_messages(REQUESTS[-1])
     kinds = [type(m["content"]).__name__ for m in tm]
-    check("image sent, at most 2 kept, non-image is error", exc is None and kinds == ["str", "list", "list", "str"] and tm[1]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,") and tm[3]["content"].startswith("Error"), (repr(exc), kinds))
-    check("no base64 in trajectory", "base64" not in traj and "Ảnh /a.png" in traj)
+    check("image sent, at most 6 kept, non-image is error", exc is None and kinds == ["str"] * 2 + ["list"] * 6 + ["str"] and tm[2]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,") and tm[8]["content"].startswith("Error"), (repr(exc), kinds))
+    check("no base64 in trajectory", "base64" not in traj and "Ảnh /tmp/a.png" in traj)
+    seven = [one(n, f"/app/{n}.png") for n in range(1, 8)]
+    _, _, exc, traj = await run([*seven, reply("Số phiếu 0321"), reply(calls=[("f", "finish", '{"summary": ""}')])], I())
+    tm = tool_messages(REQUESTS[-1])
+    check("dropped task image is replaced by its text", exc is None and tm[0]["content"].endswith("]\nSố phiếu 0321") and [type(m["content"]) for m in tm[1:]] == [list] * 6 and "sub_calls" in traj, (repr(exc), tm[0]["content"]))
     _, _, exc, _ = await run([one(1), one(2, "/2.png"), error(400, "bad_request"), reply(calls=[("f", "finish", '{"summary": ""}')])], I())
     check("context 400 with images recovers", exc is None and len(REQUESTS) == 4, (repr(exc), len(REQUESTS)))
 

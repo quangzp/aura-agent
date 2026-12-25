@@ -61,7 +61,7 @@ def test_validation_runs_nothing() -> None:
     env, state = FakeEnv(), ScreenState()
     bad = [
         {"extra": 1, "actions": []}, {}, {"actions": [{"type": "wait", "seconds": 1}] * 9},
-        {"actions": [{"type": "drag", "x": 10, "y": 10}]}, {"actions": [{"type": "click", "x": 1280, "y": 0}]},
+        {"actions": [{"type": "drag", "x": 10, "y": 10}]}, {"actions": [{"type": "click", "x": 1001, "y": 0}]},
         {"actions": [{"type": "click", "x": 0, "y": -1}]}, {"actions": [{"type": "click", "x": True, "y": 10}]},
         {"actions": [{"type": "click", "x": 10}]}, {"actions": [{"type": "scroll", "amount": 2, "x": 10}]},
         {"actions": [{"type": "scroll", "amount": 0}]}, {"actions": [{"type": "wait", "seconds": 6}]},
@@ -104,9 +104,9 @@ def test_batch_and_parsing() -> None:
     assert "xdotool type --clearmodifiers --delay 20 -- 'a '\"'\"'b'\"'\"' $c'" in script
     assert "--repeat 10 5" in script and "wait_and_diff 5 1" in script and isinstance(out1, list)
     assert out1[0]["text"].splitlines() == [
-        "1. click (10,20): màn hình đổi ở vùng (20,30)-(119,79)",
+        "1. click (10,20): màn hình đổi ở vùng (16,38)-(93,99)",
         "2. type \"a 'b' $c\": màn hình KHÔNG đổi",
-        "3. scroll +10: màn hình đổi ở vùng (0,0)-(9,9)",
+        "3. scroll +10: màn hình đổi ở vùng (0,0)-(7,11)",
         "4. key ctrl+a: LỖI (exit 2) bad key",
     ]
     print("PASS: batch_and_parsing")
@@ -115,21 +115,21 @@ def test_batch_and_parsing() -> None:
 def test_dead_clicks() -> None:
     env = FakeEnv(lambda c, _t: SimpleNamespace(
         return_code=0,
-        stdout="__SCR__\t1\tCHANGED\t20x20+491+491\n" if "mousemove 500 500" in c else ("__MARK__\t7 10 20 10 10\n" if "run_actions()" not in c else "__SCR__\t1\tUNCHANGED\n"),
+        stdout="__SCR__\t1\tCHANGED\t20x20+491+491\n" if "mousemove 640 400" in c else ("__MARK__\t7 10 20 10 10\n" if "run_actions()" not in c else "__SCR__\t1\tUNCHANGED\n"),
         stderr="",
     ))
     state = ScreenState(checked=True)
     asyncio.run(run_screen({"actions": [{"type": "click", "x": 100, "y": 200}]}, env, DEADLINE, state))
-    asyncio.run(run_screen({"actions": [{"type": "click", "x": 108, "y": 205}]}, env, DEADLINE, state))
-    refused, _ = asyncio.run(run_screen({"actions": [{"type": "click", "x": 110, "y": 204}]}, env, DEADLINE, state))
+    asyncio.run(run_screen({"actions": [{"type": "click", "x": 105, "y": 205}]}, env, DEADLINE, state))
+    refused, _ = asyncio.run(run_screen({"actions": [{"type": "click", "x": 106, "y": 204}]}, env, DEADLINE, state))
     assert len(env.commands) == 3 and "xdotool" not in shlex.split(env.commands[2])[2]
-    assert isinstance(refused, list) and refused[0]["text"] == "Error (screen): đã bấm quanh (110,204) 2 lần mà màn hình không đổi. Chọn vị trí khác hẳn hoặc dùng bàn phím."
+    assert isinstance(refused, list) and refused[0]["text"] == "Error (screen): đã bấm quanh (106,204) 2 lần mà màn hình không đổi. Chọn vị trí khác hẳn hoặc dùng bàn phím."
     assert refused[1]["image_url"]["url"].startswith("data:image/png;base64,") and state.marks == {7: (15, 25)}
     hinted, _ = asyncio.run(run_screen({"actions": [{"type": "click", "x": 300, "y": 400}]}, env, DEADLINE, state))
     assert len(state.dead_clicks) == 3 and isinstance(hinted, list) and "Đã 3 lần bấm không có tác dụng." in hinted[0]["text"]
     asyncio.run(run_screen({"actions": [{"type": "click", "x": 500, "y": 500}]}, env, DEADLINE, state))
     assert state.dead_clicks == []
-    after_clear, _ = asyncio.run(run_screen({"actions": [{"type": "click", "x": 110, "y": 204}]}, env, DEADLINE, state))
+    after_clear, _ = asyncio.run(run_screen({"actions": [{"type": "click", "x": 106, "y": 204}]}, env, DEADLINE, state))
     assert isinstance(after_clear, list) and len(env.commands) == 6
     print("PASS: dead_clicks")
 
@@ -165,7 +165,7 @@ def test_loop_prompt_and_notes() -> None:
         ctx = SimpleNamespace(n_input_tokens=0, n_output_tokens=0)
         tl1 = trajectory.TrajectoryLogger(Path(tmp) / "a", "vnpt-agent", "0.1.0")
         asyncio.run(loop.run_loop(client=FakeClient([_resp("", [("1", "finish", '{"summary": "done"}')])]), model="m", instruction="Xử lý /app/files/a.xlsx", environment=FakeEnv(), context=ctx, trajectory=tl1))
-        assert calls[0][0] == prompts.SYSTEM_PROMPT and calls[0][1] == [t["function"]["name"] for t in tools.TOOLS]
+        assert calls[0][0].startswith(prompts.SYSTEM_PROMPT) and "## Bảng tính" in calls[0][0] and calls[0][1] == [t["function"]["name"] for t in tools.TOOLS]
 
         for text, want in (("Mở DISPLAY=:99", "f"), ("Xử lý /app/files/a.xlsx", "m")):
             tl = trajectory.TrajectoryLogger(Path(tmp) / f"model-{want}", "vnpt-agent", "0.1.0")
@@ -257,8 +257,8 @@ def test_marks_fallback_and_keys() -> None:
     assert "mousemove 842 532 click --clearmodifiers --repeat 2 5" in script
     assert "Up+Down+Left+Right+Tab ctrl+Return+Return alt+Escape+Escape space+BackSpace Delete+Home+End Prior+Next+F5" in script
     assert out[0]["text"].splitlines() == [
-        "1. click #12 (842,532): màn hình đổi ở vùng (800,520)-(809,529)",
-        "2. scroll +2 #12 (842,532): màn hình đổi ở vùng (800,520)-(809,529)",
+        "1. click #12 (658,665): màn hình đổi ở vùng (625,650)-(632,661)",
+        "2. scroll +2 #12 (658,665): màn hình đổi ở vùng (625,650)-(632,661)",
         "3. key Up+Down+Left+Right+Tab ctrl+Return+Return alt+Escape+Escape space+BackSpace Delete+Home+End Prior+Next+F5: màn hình KHÔNG đổi",
     ]
     assert state.marks == {1: (110, 110)}
@@ -266,7 +266,7 @@ def test_marks_fallback_and_keys() -> None:
     oversized = FakeEnv(handler, files={"/tmp/.screen/marked.png": PNG_BYTES + b"x" * (4 * 1024 * 1024)})
     out_fb, _ = asyncio.run(run_screen({"actions": []}, oversized, DEADLINE, state))
     assert state.marks == {} and oversized.downloads == ["/tmp/.screen/marked.png", "/tmp/.screen/latest.png"]
-    assert out_fb[0]["text"] == "Ảnh chụp màn hình 1280x800."
+    assert out_fb[0]["text"] == "Ảnh chụp màn hình."
 
     failed_mark = FakeEnv(lambda _c, _t: SimpleNamespace(return_code=0, stdout="__MARK__\t1 0 0 10 10\n__MARK_FAIL__\n", stderr=""))
     state.marks = {1: (5, 5)}
@@ -349,7 +349,7 @@ def test_type_clear() -> None:
     out, _ = asyncio.run(run_screen({"actions": [{"type": "type", "mark": 5, "text": "4"}]}, env, DEADLINE, st))
     script = shlex.split(env.commands[-1])[2]
     assert "xdotool mousemove 100 200 click --clearmodifiers 1 sleep 0.2 key --clearmodifiers End shift+Home BackSpace type --clearmodifiers --delay 20 -- 4 ||" in script
-    assert "type #5 (100,200) (xóa chữ cũ) '4'" in out[0]["text"]
+    assert "type #5 (78,250) (xóa chữ cũ) '4'" in out[0]["text"]
     st = ScreenState(checked=True, marks={5: (100, 200)})
     asyncio.run(run_screen({"actions": [{"type": "type", "mark": 5, "text": "4", "clear": False}]}, env, DEADLINE, st))
     assert "BackSpace" not in shlex.split(env.commands[-1])[2]
@@ -378,7 +378,94 @@ def test_old_images_keep_text() -> None:
     print("PASS: old_images_keep_text")
 
 
+def test_commit_guard() -> None:
+    from harness.screen import _commit_error
+
+    f = lambda shown, needed: {"button": "Từ chối", "fields": [{"name": "Mã lý do", "shown": shown, "needed": needed}]}
+    for ok in (None, "null", "rác", {}, {"button": "Duyệt", "fields": []}, {"fields": ["x"]}, f("VUOT", ""), f("Vượt hạn mức", "vượt  HẠN MỨC"),
+               f("1.500.000 đ", "1500000đ"), f("Công ty TNHH Thương m…", "Công ty TNHH Thương mại Hùng Cường"), json.dumps(f("A", "A"))):
+        assert _commit_error(ok) is None, ok
+    for bad in (f("VUOT_HAN_MUC", "THIEU_CHUNG_TU"), f("", "THIEU_CHUNG_TU"), f("10", "100"), json.dumps(f("A", "B"))):
+        assert "CHƯA bấm gì" in _commit_error(bad), bad
+
+    class NoRun:
+        async def exec(self, *a, **k):
+            raise AssertionError("không được chạy lệnh khi ô đi kèm còn sai")
+
+    state = ScreenState(checked=True, marks={5: (10, 10)})
+    act = [{"type": "click", "mark": 5}]
+    out, done = asyncio.run(run_screen({"commit": f("VUOT_HAN_MUC", "THIEU_CHUNG_TU"), "actions": act}, NoRun(), DEADLINE, state))
+    assert not done and "Mã lý do" in out and "THIEU_CHUNG_TU" in out
+    props = SCREEN_TOOL["function"]["parameters"]
+    assert list(props["properties"]) == ["commit", "actions"] and props["required"] == ["commit", "actions"]
+    print("PASS: commit_guard")
+
+
+def test_file_images() -> None:
+    from types import SimpleNamespace
+
+    from harness import documents
+    from harness.context import REOPENED_PLACEHOLDER, compact_history, drop_old_images, drop_reopened_images
+    from harness.llm import ModelPool
+
+    def img(path: str, data: str = "") -> dict:
+        return {"role": "tool", "tool_call_id": path, "content": [
+            {"type": "text", "text": f"Ảnh {path}\nHội thoại chỉ giữ 6 ảnh"}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data or path}"}}]}
+
+    # Mở lại y hệt: bỏ bản cũ. Cùng đường dẫn nhưng ảnh đã đổi thì giữ cả hai.
+    msgs = [img("/app/1.png"), img("/app/2.png"), img("/app/1.png"), img("/app/2.png", "khac")]
+    assert drop_reopened_images(msgs) and REOPENED_PLACEHOLDER in msgs[0]["content"]
+    assert [isinstance(m["content"], list) for m in msgs] == [False, True, True, True] and not drop_reopened_images(msgs)
+
+    sent: list[int] = []
+
+    class Env:
+        files: dict[str, str] = {}
+
+        async def exec(self, *a, **k):
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
+
+        async def upload_file(self, src, dst):
+            self.files[dst] = Path(src).read_text(encoding="utf-8")
+
+    async def vision(client, model, trajectory, deadline, b64s, pool):
+        sent.append(len(b64s))
+        return "\n".join(f"=== ẢNH {i} ===\nSố {i} " + "x" * 3000 for i in range(1, len(b64s) + 1)), "stop"
+
+    old, documents._call_vision = documents._call_vision, vision
+    try:
+        saved: dict = {}
+        env, msgs = Env(), [img(f"/app/{i}.png") for i in range(8)] + [img("/tmp/cat.png")]
+        go = lambda keep: asyncio.run(documents.save_expiring_images(msgs, keep, saved, env, DEADLINE, client=None, model="m", trajectory=None, pool=ModelPool(["m"])))
+        go(9)
+        assert sent == [] and not saved
+        go(6)
+        go(6)
+        assert sent == [3] and len(saved) == 3 and set(env.files) == {f"/tmp/doc_text/_app_{i}.png.txt" for i in range(3)}
+        assert drop_old_images(msgs, keep=6, saved=saved)
+        first = msgs[0]["content"]
+        assert first.startswith("[bản chép chữ của ảnh /app/0.png: /tmp/doc_text/_app_0.png.txt]\nSố 1") and len(first) < 1700
+        go(0)
+        assert sent == [3, 5], "ảnh trong /tmp không cần chép"
+        # Rút gọn: ảnh còn giữ thì để nguyên, bản chép chữ chỉ còn dòng chỉ chỗ lưu.
+        assert compact_history(msgs, keep_recent_tools=1, keep_images=True)
+        assert msgs[0]["content"] == "[bản chép chữ của ảnh /app/0.png: /tmp/doc_text/_app_0.png.txt]"
+        assert all(isinstance(m["content"], list) for m in msgs[3:]) and not compact_history(msgs, keep_recent_tools=1, keep_images=True)
+
+        async def broken(*a):
+            raise RuntimeError("cổng lỗi")
+
+        documents._call_vision, saved = broken, {}
+        go(0)
+        assert saved == {} and drop_old_images(msgs, keep=0, saved=saved) and "ảnh cũ đã bỏ" in msgs[5]["content"]
+    finally:
+        documents._call_vision = old
+    print("PASS: file_images")
+
+
 if __name__ == "__main__":
+    test_commit_guard()
+    test_file_images()
     test_old_images_keep_text()
     test_type_clear()
     test_validation_runs_nothing()

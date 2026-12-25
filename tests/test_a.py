@@ -12,6 +12,7 @@ os.environ["VNPTAI_MODELS"] = "t/v-swift,t/v-flash,t/v-pro"
 import openai
 from harbor.environments.base import ExecResult
 from harbor.models.agent.context import AgentContext
+from harness import llm, loop
 from harness.agent import VnptAgent
 import harness; assert Path(harness.__file__).parent == KIT / "harness", harness.__file__
 
@@ -124,9 +125,13 @@ async def main():
     _, _, exc, _ = await run([error(429, "rate"), reply(calls=[("f", "finish", '{"summary": ""}')])])
     check("429 retried", exc is None and len(REQUESTS) == 2, (repr(exc), len(REQUESTS)))
 
+    old = llm.RETRY_DELAYS, llm.MIN_CALL_SEC, loop.TASK_BUDGET_SEC
+    llm.RETRY_DELAYS, llm.MIN_CALL_SEC, loop.TASK_BUDGET_SEC = (0.02,), 0.2, 2.0
     _, _, exc, _ = await run([error(500, "internal_error")])
-    check("persistent 500 raises InternalServerError after 4 tries",
-          type(exc) is openai.InternalServerError and len(REQUESTS) == 4, (repr(exc), len(REQUESTS)))
+    llm.RETRY_DELAYS, llm.MIN_CALL_SEC, loop.TASK_BUDGET_SEC = old
+    check("persistent 500 from the first call tries every model until time runs out, then raises",
+          type(exc) is openai.InternalServerError and {r["model"] for r in REQUESTS} == {"t/v-swift", "t/v-pro", "t/v-flash"} and len(REQUESTS) > 10,
+          (repr(exc), len(REQUESTS)))
 
     _, _, exc, _ = await run([error(400, "invalid_request")])
     check("400 not retried", type(exc) is openai.BadRequestError and len(REQUESTS) == 1, (repr(exc), len(REQUESTS)))
