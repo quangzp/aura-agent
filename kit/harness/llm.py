@@ -36,8 +36,9 @@ REQUEST_TIMEOUT_SEC = 60.0
 # Bài màn hình trả lời ngắn (1-8 giây) nên gửi thêm sớm; bài khác có lượt viết dài nên chờ lâu hơn để đỡ tốn token.
 # Có lúc cổng giữ mọi lượt khoảng 10 giây; khi đó gửi thêm vô ích, nên mốc này còn phải gấp đôi thời gian thường gặp gần đây.
 HEDGE_AFTER_SEC = 35.0
-SCREEN_HEDGE_AFTER_SEC = 9.0
-MAX_HEDGE_REQUESTS = 3
+# Bài màn hình: 9 giây làm gửi trùng quá nhiều lượt (mỗi lượt mang ảnh) mà ít khi nhanh hơn.
+SCREEN_HEDGE_AFTER_SEC = 15.0
+MAX_HEDGE_REQUESTS = 2
 MAX_COMPACT_RETRIES = 3
 COMPACT_AFTER_500S = 7
 

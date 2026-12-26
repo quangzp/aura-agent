@@ -9,6 +9,8 @@ import shlex
 import time
 from typing import TYPE_CHECKING, Any
 
+from .output_shape import csv_problems, json_problems, templates
+
 if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
 
@@ -156,7 +158,18 @@ else:
                     except Exception:
                         bad_zip.append(p)
 
+    texts = {}
+    for p in req["expected"]:
+        if p.lower().endswith((".json", ".csv")) and os.path.isfile(p):
+            try:
+                if os.path.getsize(p) <= 300000:
+                    with open(p, "r", encoding="utf-8-sig", errors="replace") as f:
+                        texts[p] = f.read()
+            except OSError:
+                pass
+
     print(json.dumps({
+        "texts": texts,
         "changed": changed,
         "added": sorted(added)[:20],
         "missing": missing,
@@ -244,6 +257,30 @@ def _match_input_sheets(
     return candidates[0][1]
 
 
+def shape_problems(instruction: str, texts: dict[str, Any], bad_json: set[str]) -> list[str]:
+    """Đối chiếu nội dung tệp đầu ra với mẫu trong đề (xem output_shape)."""
+    try:
+        tpls = templates(instruction)
+    except Exception:
+        tpls = {}
+    problems: list[str] = []
+    for p, text in sorted(texts.items()):
+        if not isinstance(text, str) or p in bad_json:
+            continue
+        if "\ufffd" in text:
+            problems.append(f"tệp {p} không phải UTF-8; ghi lại bằng encoding='utf-8'")
+            continue
+        kind, tpl = tpls.get(p, (None, None))
+        try:
+            if p.lower().endswith(".json"):
+                problems += json_problems(p, json.loads(text), tpl if kind == "json" else None)
+            else:
+                problems += csv_problems(p, text, tpl if kind == "csv" else None)
+        except Exception:
+            continue
+    return problems
+
+
 def format_problems(problems: list[str]) -> str:
     """Format verification problems into the tool reply sent back to the model."""
     bullets = "\n".join(f"- {p}" for p in problems)
@@ -298,6 +335,8 @@ async def check(
             problems.append(
                 f"tệp {p}: trường {where} đang là {json.dumps(value, ensure_ascii=False)}, đề chỉ cho phép {shown}"
             )
+
+        problems += shape_problems(instruction, data.get("texts") or {}, set(data.get("bad_json") or []))
 
         by_name: dict[str, list[tuple[str, list[str]]]] = {}
         if isinstance(snap_sheets, dict):

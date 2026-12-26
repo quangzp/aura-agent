@@ -30,6 +30,11 @@ KEEP_SCREEN_IMAGES = 2
 KEEP_FILE_IMAGES = 6
 # Để script của model và /tmp/cong_cu dùng được openpyxl; container không cài sẵn.
 _PYTHONPATH = "export PYTHONPATH=/tmp/cong_cu/thu_vien.zip${PYTHONPATH:+:$PYTHONPATH}\n"
+# Bài web có proxy ghi log (skills.start_write_proxy): chỉ đặt http_proxy khi proxy còn chạy, nên không có proxy thì như cũ.
+_PYTHONPATH += (
+    '[ -f /tmp/.write_log.jsonl.pid ] && kill -0 "$(cat /tmp/.write_log.jsonl.pid)" 2>/dev/null'
+    " && export http_proxy=http://127.0.0.1:18080 HTTP_PROXY=http://127.0.0.1:18080 no_proxy=127.0.0.1,localhost\n"
+)
 # Model hay gõ tên công cụ như một lệnh shell.
 _TOOL_AS_CMD_RE = re.compile(r"(?:^|&&|\|\||[;\n])\s*(view_image|read_document|read_file|write_file|note|finish|screen)\s")
 # Phần lệnh chạy trước (có thể trống) rồi tới một lời gọi đọc tệp ở cuối, ví dụ "convert a.png b.png && view_image b.png".

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +27,14 @@ TASK_BUDGET_SEC = 585.0
 WRAP_UP_AT_SEC = 480.0
 STOP_NEW_CALLS_AT_SEC = 570.0
 MAX_MODEL_CALLS = 90
-STUCK_TEMPERATURE = 0.7
+# Nhiệt độ 0 để ba lượt chấm cho cùng kết quả; khi lặp thì tăng nhẹ để thoát vòng.
+TEMPERATURE = 0.0
+STUCK_TEMPERATURE = 0.3
+# Trần token thật (vào + ra) mỗi bài, vì hạn mức cả đội có hạn. Ở b0001 trung vị 565 nghìn/bài,
+# 10% bài trên 1,2 triệu và phần lớn trong số đó đang lặp. Chạm mốc đầu thì nhắc chốt như khi gần hết giờ,
+# chạm mốc sau thì thôi gọi model.
+TOKEN_WRAP_UP = int(os.environ.get("HARNESS_TOKEN_WRAP_UP") or 900_000)
+TOKEN_STOP = int(os.environ.get("HARNESS_TOKEN_STOP") or 1_300_000)
 COMPACT_PROMPT_TOKENS = 24000
 # v-flash nhận tới 128K token và hạn mức mỗi phút cao nhất, nên giữ được hội thoại dài hơn.
 LONG_COMPACT_PROMPT_TOKENS = 48000
@@ -130,9 +138,10 @@ async def run_loop(
         messages[0]["content"] = base_system
         for step in range(1, MAX_MODEL_CALLS + 1):
             elapsed = time.monotonic() - started
-            if elapsed >= STOP_NEW_CALLS_AT_SEC:
+            used = trajectory.total_input_tokens + trajectory.total_output_tokens
+            if elapsed >= STOP_NEW_CALLS_AT_SEC or used >= TOKEN_STOP:
                 break
-            if not wrap_up_sent and (elapsed >= WRAP_UP_AT_SEC or step >= MAX_MODEL_CALLS - 4):
+            if not wrap_up_sent and (elapsed >= WRAP_UP_AT_SEC or step >= MAX_MODEL_CALLS - 4 or used >= TOKEN_WRAP_UP):
                 _add_user(messages, f"{WRAP_UP_PROMPT}{SCREEN_WRAP_UP}" if has_screen else WRAP_UP_PROMPT)
                 wrap_up_sent = True
             output_only = False
@@ -142,7 +151,8 @@ async def run_loop(
                     output_only_steps += 1
                     _add_user(messages, MISSING_OUTPUT.format(paths=", ".join(missing)))
             # Khi lặp, nhắc bằng chữ thường không đủ: đổi sang model kia và tăng độ ngẫu nhiên cho lượt kế tiếp.
-            step_model = model if stuck else chat_model
+            # Bài màn hình thì giữ v-flash, vì v-swift chọn số trên ảnh kém hơn.
+            step_model = model if stuck and not has_screen else chat_model
             # Ngưỡng theo model sắp gọi: đổi sang model có ngưỡng thấp hơn thì rút gọn trước khi gửi.
             compact_at = LONG_COMPACT_PROMPT_TOKENS if pool.pick(step_model) in long_models else COMPACT_PROMPT_TOKENS
             if last_prompt > compact_at and doc_cache and not notes and not note_reminded and not wrap_up_sent:
@@ -162,7 +172,7 @@ async def run_loop(
                 client, model=step_model, messages=messages, deadline=deadline,
                 tools=[t for t in tools if t["function"]["name"] in OUTPUT_TOOLS] if output_only else tools, thinking=thinking,
                 hedge_after=SCREEN_HEDGE_AFTER_SEC if has_screen else HEDGE_AFTER_SEC,
-                temperature=STUCK_TEMPERATURE if stuck else 0.1,
+                temperature=STUCK_TEMPERATURE if stuck else TEMPERATURE,
                 pool=pool,
             )
             if (usage := getattr(response, "usage", None)) is not None:

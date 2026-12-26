@@ -106,7 +106,7 @@ async def main():
     check("two model calls", len(REQUESTS) == 2, len(REQUESTS))
     r0 = REQUESTS[0]
     check("request params", r0["model"] == "t/v-swift" and r0.get("stream") is False and r0["max_tokens"] == 8192
-          and r0["temperature"] == 0.1 and "reasoning_effort" not in r0 and [m["role"] for m in r0["messages"]][0] == "system", r0.keys())
+          and r0["temperature"] == 0.0 and "reasoning_effort" not in r0 and [m["role"] for m in r0["messages"]][0] == "system", r0.keys())
     tm = tool_messages(REQUESTS[1]) if len(REQUESTS) > 1 else []
     check("one tool reply per call id", [m["tool_call_id"] for m in tm] == list("abcde"), [m["tool_call_id"] for m in tm])
     check("big output capped", bool(tm) and len(tm[0]["content"]) < 13000, tm and len(tm[0]["content"]))
@@ -143,6 +143,16 @@ async def main():
 
     _, _, exc, _ = await run([many, error(400, "bad_request"), reply(calls=[("f", "finish", '{"summary": ""}')])])
     check("context-length 400 compacts and retries once", exc is None and len(REQUESTS) == 3, (repr(exc), len(REQUESTS)))
+
+    # Trần token: chạm TOKEN_WRAP_UP thì nhắc chốt, chạm TOKEN_STOP thì thôi gọi model.
+    old = loop.TOKEN_WRAP_UP, loop.TOKEN_STOP
+    loop.TOKEN_WRAP_UP, loop.TOKEN_STOP = 250, 450
+    step = reply(calls=[("s", "shell", '{"command": "ls"}')], prompt=140)
+    _, ctx, exc, _ = await run([step, step, step, step, step, step])
+    loop.TOKEN_WRAP_UP, loop.TOKEN_STOP = old
+    wrap = [any("Sắp hết thời gian" in str(m.get("content")) for m in r["messages"]) for r in REQUESTS]
+    check("token budget wraps up then stops", exc is None and len(REQUESTS) == 3 and wrap == [False, False, True],
+          (repr(exc), len(REQUESTS), wrap))
 
     print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
 

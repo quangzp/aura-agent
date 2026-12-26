@@ -235,7 +235,8 @@ def test_hedged_request() -> None:
     assert asyncio.run(scenario([(0, "a")])) == ("a", 1, [])
     assert asyncio.run(scenario([(0, ValueError("e"))])) == ("e", 1, [])
     assert asyncio.run(scenario([(30, "a"), (0, "b")])) == ("b", 2, [0])
-    assert asyncio.run(scenario([(30, "a"), (30, "b"), (0, "c")])) == ("c", 3, [0, 1])
+    # Tối đa MAX_HEDGE_REQUESTS (2) lượt: lượt thứ ba không bao giờ được gửi.
+    assert asyncio.run(scenario([(0.2, "a"), (0.3, "b"), (0, "c")])) == ("a", 2, [1])
     assert asyncio.run(scenario([(0.08, "a"), (0, ValueError("e"))])) == ("a", 2, [])
     assert asyncio.run(scenario([(0.06, ValueError("e")), (0, ValueError("e"))])) == ("e", 2, [])
     print("PASS: hedged_request")
@@ -306,12 +307,13 @@ def test_loop_http() -> None:
         assert not loop._is_cycle([(nxt, "p1"), (down, "p1b"), (nxt, "p2"), (down, "p2b")])
         assert loop._is_cycle([(nxt, "p1"), (down, "p1b")] * 2)
 
-        # Bị từ chối y hệt lần trước: nhắc và đổi model cho lượt sau; hết lặp thì về model cũ.
+        # Bị từ chối y hệt lần trước: nhắc ở lượt sau; bài màn hình vẫn giữ v-flash vì v-swift chọn số trên ảnh kém hơn.
         bad = {"type": "click", "x": 995, "y": 945}
         c = FakeClient([shot("1", bad), shot("2", bad), shot("3", click), _resp([]), _resp([])])
         tl = trajectory.TrajectoryLogger(Path(tmp) / "stuck", "vnpt-agent", "0.1.0")
         asyncio.run(loop.run_loop(client=c, model="m", screen_model="f", instruction="http://gui.local:8000", environment=FakeEnv(), context=ctx, trajectory=tl))
-        assert c.models == ["f", "f", "m", "f", "f"]
+        assert c.models == ["f", "f", "f", "f", "f"]
+        assert loop.REPEAT_MSG in tl.steps[1]["tool_results"][0]["output"]
         # Quá giờ nhắc mà chưa có tệp kết quả: khóa công cụ khác tới khi tệp xuất hiện, rồi mở lại.
         seen, state = [], {"written": False}
 
