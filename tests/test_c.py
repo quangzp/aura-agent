@@ -187,7 +187,7 @@ async def main():
     last = REQUESTS[-1]
     sys_msg = last["messages"][0]["content"]
     tm = tool_messages(last)
-    check("note: stays in system prompt after compaction", exc is None and "- Quy tac A (qc.pdf tr.2)" in sys_msg and "## Sổ ghi chú" in sys_msg and "Sổ ghi chú" not in REQUESTS[0]["messages"][0]["content"].split("\n10.")[0] and tm[0]["content"].startswith("["), (repr(exc), sys_msg[-200:], tm and tm[0]["content"][:40]))
+    check("note: stays in system prompt after compaction", exc is None and "- Quy tac A (qc.pdf tr.2)" in sys_msg and "## Sổ ghi chú" in sys_msg and "Sổ ghi chú" not in REQUESTS[0]["messages"][0]["content"].split("\n10.")[0] and tm[1]["content"].startswith("[RUT_GON: shell"), (repr(exc), sys_msg[-200:], tm and tm[1]["content"][:40]))
     check("note: over-limit and empty rejected", tm[-2]["content"].startswith("Error (note)") and tm[-1]["content"].startswith("Error (note)") and "xxxx" not in sys_msg, [m["content"][:60] for m in tm[-2:]])
     class V(Env):
         async def exec(self, command, cwd=None, env=None, timeout_sec=None, user=None):

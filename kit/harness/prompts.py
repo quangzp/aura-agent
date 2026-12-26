@@ -22,8 +22,10 @@ NUDGE_CUT_TEXT = (
 WRAP_UP_PROMPT = "Sắp hết thời gian hoặc số bước: hãy viết và ghi ngay các kết quả đầu ra theo đúng yêu cầu, kiểm tra lại rồi gọi `finish`."
 
 NOTE_REMINDER = (
-    "Kết quả của các bước cũ sắp bị rút gọn mà sổ ghi chú còn trống. Ghi ngay bằng `note` những quy định, ngoại lệ, số và mã "
-    "đã đọc mà bạn còn cần, kèm tên tệp và trang."
+    "Kết quả của các bước cũ sắp bị rút gọn. Trong lượt này hãy gọi `note` riêng cho từng phần dưới đây, có thể gọi kèm công cụ của bước tiếp theo:\n"
+    "- Quy định, ngoại lệ, số và mã đã đọc mà bạn còn cần nhưng chưa có trong sổ, kèm tên tệp và trang.\n"
+    "- Một mục mở đầu bằng `TIẾN ĐỘ:`, gồm việc đã xong (chỉ ghi việc đã thấy kết quả), việc còn lại theo đề, tệp và script đang dùng.\n"
+    "Về sau, mỗi khi xong thêm một phần lớn thì ghi lại mục `TIẾN ĐỘ:`; bản mới tự thay bản cũ."
 )
 
 MISSING_OUTPUT = (

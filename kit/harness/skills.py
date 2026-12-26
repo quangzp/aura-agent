@@ -55,7 +55,7 @@ async def prepare(environment: BaseEnvironment, instruction: str, deadline: floa
         return ""
     text = "\n\n" + "\n".join((_HERE / "ky_nang" / f"{n}.md").read_text(encoding="utf-8") for n in names).rstrip()
     try:
-        for tool in ["doc.py", "thu_vien.zip", *(["trang.py"] if "web" in names else [])]:
+        for tool in ["doc.py", "thu_vien.zip", *(["trang.py", "gui.py"] if "web" in names else [])]:
             await asyncio.wait_for(environment.upload_file(_HERE / "cong_cu" / tool, f"{TOOLS_DIR}/{tool}"), timeout)
     except Exception:
         text += _NO_TOOLS

@@ -9,6 +9,7 @@ import re
 import shlex
 import tempfile
 import time
+import unicodedata
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
@@ -25,9 +26,14 @@ MAX_SHELL_TIMEOUT_SEC = 180
 MKDIR_TIMEOUT_SEC = 60
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 NOTES_LIMIT = 6000
+# Mục ghi chú mở đầu bằng chữ này chỉ giữ bản mới nhất, để tiến độ cũ không làm model hiểu sai.
+PROGRESS = "TIẾN ĐỘ"
 # Số ảnh giữ trong hội thoại: ảnh chụp màn hình chỉ cần bản mới nhất, ảnh tài liệu thì hay phải đối chiếu nhiều tấm.
 KEEP_SCREEN_IMAGES = 2
 KEEP_FILE_IMAGES = 6
+# Mở đầu mọi đoạn thay thế khi rút gọn hội thoại; lệnh ghi có dấu này là model chép lại đoạn thay thế, không phải nội dung thật.
+RUT_GON = "[RUT_GON:"
+_REREAD_RE = re.compile(r"đọc lại: ([^\]|]+)")
 # Để script của model và /tmp/cong_cu dùng được openpyxl; container không cài sẵn.
 _PYTHONPATH = "export PYTHONPATH=/tmp/cong_cu/thu_vien.zip${PYTHONPATH:+:$PYTHONPATH}\n"
 # Model hay gõ tên công cụ như một lệnh shell.
@@ -202,6 +208,19 @@ def _redirect(name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return name, args
 
 
+def _stub_error(name: str, args: dict[str, Any]) -> str | None:
+    """Lỗi trả về khi model gửi lại đoạn đã rút gọn thay cho nội dung thật; None nếu không phải."""
+    text = args.get({"write_file": "content", "shell": "command"}.get(name, ""))
+    if not isinstance(text, str) or RUT_GON not in text:
+        return None
+    m = _REREAD_RE.search(text)
+    hint = f"Đọc lại bản gốc ở {m[1].strip()}" if m else "Đọc lại tệp gốc trên đĩa hoặc viết lại từ đầu"
+    return (
+        f'Error ({name}): nội dung có dấu rút gọn "{RUT_GON}" của hệ thống nên chưa ghi hay chạy gì. '
+        f"Đây không phải nội dung thật. {hint}, rồi gửi lại bản đầy đủ."
+    )
+
+
 async def _write_file(args: dict[str, Any], environment: BaseEnvironment, deadline: float) -> tuple[str, bool]:
     if extra := sorted(set(args) - {"path", "content"}):
         return f"Error (write_file): tham số không hợp lệ: {', '.join(extra)}", False
@@ -266,17 +285,23 @@ async def _view_image(
     ], False
 
 
+def is_progress(entry: str) -> bool:
+    return unicodedata.normalize("NFC", entry).lstrip("*#- ").upper().startswith(PROGRESS)
+
+
 def _note(args: dict[str, Any], notes: list[str]) -> tuple[str, bool]:
     if extra := sorted(set(args) - {"text"}):
         return f"Error (note): tham số không hợp lệ: {', '.join(extra)}", False
     text = args.get("text")
     if not isinstance(text, str) or not (entry := text.strip()):
         return "Error (note): thiếu chuỗi `text` hợp lệ.", False
-    used = sum(len(n) for n in notes) + len(entry)
+    kept = [n for n in notes if not is_progress(n)] if is_progress(entry) else notes
+    used = sum(len(n) for n in kept) + len(entry)
     if used > NOTES_LIMIT:
         return "Error (note): sổ đã đầy; chỉ ghi ngắn gọn điều còn thiếu.", False
-    notes.append(entry)
-    return f"OK: đã ghi ({used}/{NOTES_LIMIT} ký tự).", False
+    replaced = ", thay mục TIẾN ĐỘ cũ" if len(kept) < len(notes) else ""
+    notes[:] = [*kept, entry]
+    return f"OK: đã ghi{replaced} ({used}/{NOTES_LIMIT} ký tự).", False
 
 
 def _finish(args: dict[str, Any]) -> tuple[str, bool]:
@@ -312,6 +337,8 @@ async def execute_tool(
     if not isinstance(args, dict):
         return f"Error ({name}): tham số phải là JSON object.", False
     name, args = _redirect(name, args)
+    if err := _stub_error(name, args):
+        return err, False
     try:
         if name == "shell":
             if screen_state is not None and screen_state.http and isinstance(cmd := args.get("command"), str) and gui_bypass(cmd):
