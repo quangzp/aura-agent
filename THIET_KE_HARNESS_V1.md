@@ -95,7 +95,7 @@ Bốn giai đoạn là thứ tự được dặn trong hướng dẫn, không ph
 | Khi sắp hết giờ (giây 480) | nhắc ghi kết quả ngay; tệp kết quả chưa có thì tạm khóa các công cụ khác, tối đa 3 lượt |
 | Sau mỗi bước | ghi nhật ký |
 
-**Chưa làm được:** không tự biết nội dung đáp án đúng hay sai; `v-pro` chỉ được dùng khi hai model kia đang lỗi.
+**Chưa làm được:** không tự biết nội dung đáp án đúng hay sai; `v-pro` chỉ được dùng khi hai model kia đang lỗi hoặc khi kẹt ở một lỗi (xem 10.11).
 
 ### 3.2. Toàn bộ một bài
 
@@ -543,6 +543,16 @@ Kiểm thử có ba kiểu gọi API. Đã thử trên trang thật của 4 bài
 Trước đây chỉ phần đọc trang có script, còn gửi thì model tự viết `curl` theo hướng dẫn. Cookie gửi sai kiểu khoảng 45 bước ở b0002 và 33 bước ở b0003. Nay `gui.py` lo phần cố định, model chỉ nêu trang, nơi gửi và giá trị. `trang.py` in sẵn lệnh `gui.py` cho từng trang.
 
 Script không tự gửi lại khi mất kết nối và không tự bấm xác nhận: trang xác nhận được in ra để model kiểm tra, rồi model gọi `--tiep`. Đã thử trên trang thật của 4 bài (biểu mẫu thường, bảng sửa hàng loạt, trang có bước xác nhận, API JSON). Chưa chạy với model, nên chưa biết model có dùng thay `curl` hay không.
+
+### 10.11. Nhận ra khi kẹt ở cùng một lỗi (27/12/2026)
+
+Trước đây harness chỉ nhận ra khi lệnh lặp lại y hệt. Ở b0002 có 3 bài mỗi lần sửa lệnh một chút nhưng gặp mãi một lỗi (`d5.don-hang-b2b.s0100` 56 lần), tốn khoảng 2,5 triệu token đầu vào sau thời điểm lẽ ra phải nhắc. Ở bài không có màn hình, cờ kẹt cũng không đổi model.
+
+Nay `errors.py` lấy dòng lỗi từ kết quả gốc của từng bước, bỏ số và mã, rồi đếm. Cùng một lỗi ở 4 trong 6 bước gần nhất thì nhắc, sau đó im 6 bước. Ba mức: đọc lại cách làm; bắt buộc đối chiếu với nguồn; tạm gác, để nguyên mục đang lỗi. Mức nào cũng cấm đổi sang thao tác nghiệp vụ khác để né lỗi. Bài không có màn hình đổi sang `v-pro` trong 3 lượt. Bài màn hình giữ lời nhắc lặp thao tác và cách đổi model đang có; lời nhắc lỗi chỉ dùng khi chưa có lời nhắc nào khác. Đang ở giai đoạn thu dọn cuối giờ thì không nhắc.
+
+Lỗi được nhận theo dấu hiệu rõ (JSON có `error`, HTTP 4xx/5xx, traceback, mã thoát); từ ngữ chỉ xét khi đầu ra rất ngắn, trang HTML thì bỏ CSS, JavaScript và thẻ trước. `grep`, `diff` trả mã 1 không tính là lỗi.
+
+Chạy lại trên log: b0002 nhắc ở 3 bài, đều kẹt thật; b0003 nhắc ở 1 bài, hơi thừa. Không lọc lỗi thì sẽ nhắc oan khoảng 40 bài mỗi đợt. Chưa chạy với model, và chưa có số đo cho thấy `v-pro` gỡ kẹt tốt hơn `v-swift`.
 
 ## 11. Điểm yếu đã biết
 

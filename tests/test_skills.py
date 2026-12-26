@@ -1,5 +1,5 @@
 """Kỹ năng theo loại bài, hook sửa lời gọi sai chỗ, thư mục bị cấm sửa, và hai script dùng chung."""
-import asyncio, base64, itertools, json, os, subprocess, sys, tempfile, threading, time, unicodedata, zipfile
+import asyncio, base64, itertools, json, os, re, subprocess, sys, tempfile, threading, time, unicodedata, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -207,7 +207,7 @@ def test_cut():
     print("PASS: cut")
 
 
-def _chay(create, models, instruction="Tính", upload_dir=None, **kw):
+def _chay(create, models, instruction="Tính", upload_dir=None, handler=None, **kw):
     class E(Env):
         files = {}
 
@@ -219,7 +219,7 @@ def _chay(create, models, instruction="Tính", upload_dir=None, **kw):
     with tempfile.TemporaryDirectory() as tmp:
         traj = trajectory.TrajectoryLogger(Path(tmp), "a", "1")
         asyncio.run(loop.run_loop(client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))), model="swift", fallback_models=models,
-                                  instruction=instruction, environment=E(), context=SimpleNamespace(n_input_tokens=0, n_output_tokens=0), trajectory=traj, **kw))
+                                  instruction=instruction, environment=E(handler=handler), context=SimpleNamespace(n_input_tokens=0, n_output_tokens=0), trajectory=traj, **kw))
     return traj, E.files
 
 
@@ -355,6 +355,72 @@ def test_luu_truoc_khi_rut():
         for i, a in enumerate(gon, 1):
             assert ("đọc lại" not in a) if hong else (f"đọc lại: /tmp/shell_out/{i}.txt" in a and tep[f"/tmp/shell_out/{i}.txt"].startswith(f"$ echo {i} ")), a
     print("PASS: luu_truoc_khi_rut")
+
+
+def test_nhan_loi():
+    from harness.errors import find_error, signature
+
+    trang = "<!doctype html><html><head><title>x</title><style>" + "a{b:c}" * 900 + "</style><script>" + "if(a<b){}" * 300 + "</script></head><body><h1>Chưa đăng nhập</h1><p>Phiên đăng nhập không hợp lệ.</p></body></html>"
+    assert find_error(_kq(trang)) == "Phiên đăng nhập không hợp lệ."
+    assert find_error(_kq(trang[:2000])) is None  # bị cắt giữa khối CSS: không lấy nhầm mã làm lỗi
+    for out, ma, err, lenh, mong in (
+        ('{"error": "Không có thao tác này."}', 0, "", "curl x", "Không có thao tác này."),
+        ('Traceback (most recent call last):\n  File "a.py", line 3\nKeyError: \'ma\'', 0, "", "python3 a.py 2>&1", "KeyError: 'ma'"),
+        ("", 1, "CHƯA GỬI: biểu mẫu không có ô x. Các ô có: y\nCác biểu mẫu trên trang:\n--form 'a'", "gui.py", "biểu mẫu không có ô x. Các ô có: y"),
+        ("=== Máy chủ trả về HTTP 400\n# Lỗi\nSố tiền phải là số nguyên.", 1, "", "gui.py", "HTTP 400 # Lỗi"),
+        ("bash: abc: command not found", 127, "", "abc", "bash: abc: command not found"),
+        # Kết quả bình thường: bảng trống, xử lý hàng loạt thành công, dữ liệu có từ "lỗi".
+        ("# Khuyến mãi\nMã | Tên\n" + "x | y\n" * 80 + "Không có dòng nào.", 0, "", "trang.py", None),
+        ('{"ok": true, "message": "Đã lưu"}', 0, "", "curl x", None),
+        ("Đã lưu thành công", 0, "", "gui.py", None),
+        ("12 lỗi đăng nhập", 0, "", "grep -c lỗi a.log", None),
+        # grep, diff: mã 1 là không khớp hoặc có khác biệt; mã 2 hay có thông báo lỗi thì vẫn là lỗi.
+        ("", 1, "", "grep x a.txt", None),
+        ("< a\n> b", 1, "", "diff a b", None),
+        ("", 1, "  % Total    % Received\n100  12  100", "curl x | grep y", None),
+        ("", 2, "grep: a.txt: No such file or directory", "grep x a.txt", "grep: a.txt: No such file or directory"),
+        ("", 2, "", "grep -Z9 x 2>/dev/null", "mã thoát 2"),
+        ("", 1, "python3: can't open file 'a.py'", "python3 a.py | grep x", "python3: can't open file 'a.py'"),
+    ):
+        assert find_error(f"exit_code: {ma}\nstdout:\n{out}\nstderr:\n{err}", lenh) == mong, (out, find_error(f"exit_code: {ma}\nstdout:\n{out}\nstderr:\n{err}", lenh))
+    assert find_error("Error (screen): sai số.\nxem lại") == "Error (screen): sai số." and find_error([{"type": "text", "text": "lỗi"}]) is None
+    assert signature("Dòng 12: số tiền 10.5 không hợp lệ") == signature("Dòng 3: số tiền 7 không hợp lệ")
+    assert signature("HTTP 404 x") != signature("HTTP 400 x")
+    print("PASS: nhan_loi")
+
+
+def test_cung_loi():
+    """Cùng một lỗi 4 trong 6 bước: nhắc theo ba mức, đổi sang v-pro 3 lượt; bài đang trôi chảy thì không đụng tới."""
+    def chay(ket_qua, so_luot, compact=False):
+        goi, dem = [], itertools.count()
+
+        async def create(**kw):
+            i = next(dem)
+            goi.append((kw["model"], [m for m in kw["messages"] if m["role"] == "tool"][-1]["content"] if i else ""))
+            if i == so_luot:
+                return _tra("finish", {"summary": "x"})
+            return _tra("shell", {"command": f"goi {i}"}, tokens=30000 if compact else 1)
+
+        def handler(command):
+            if m := re.search(r"goi (\d+)", command):
+                return SimpleNamespace(return_code=0, stdout=ket_qua(int(m[1])), stderr="")
+
+        _chay(create, ["swift", "flash", "pro"], strong_model="pro", handler=handler)
+        return goi
+
+    loi = lambda i: '{"error": "Dòng %d: không có thao tác này."}' % i
+    for compact in (False, True):  # rút gọn hội thoại không làm sai số đếm
+        goi = chay(loi, 32, compact)
+        nhac = {i: c for i, (_, c) in enumerate(goi) if "cùng" in c.lower() and "lỗi" in c and "lần: «" in c}
+        assert list(nhac) == [4, 11, 18], list(nhac)  # đúng ba lần rồi thôi
+        assert "đã gặp 4 lần" in nhac[4] and "Ngừng sửa" in nhac[4] and "chỉ để tránh lỗi" in nhac[4]
+        assert "11 lần" in nhac[11] and "BẮT BUỘC" in nhac[11] and "chỉ để tránh lỗi" in nhac[11]
+        assert "18 lần" in nhac[18] and "để nguyên trạng thái" in nhac[18]
+        assert [i for i, (m, _) in enumerate(goi) if m == "pro"] == [4, 5, 6, 11, 12, 13, 18, 19, 20], [m for m, _ in goi]
+    for kq in (lambda i: '{"ok": true}', lambda i: "Đã lưu thành công", lambda i: loi(i) if i % 2 else "xong"):
+        goi = chay(kq, 14)
+        assert {m for m, _ in goi} == {"swift"} and not any("lần: «" in c for _, c in goi), goi
+    print("PASS: cung_loi")
 
 
 def test_doc():
@@ -591,5 +657,5 @@ def test_trang():
 
 
 if __name__ == "__main__":
-    for t in (test_pick, test_prepare, test_redirect, test_protected, test_note_reminder, test_tien_do, test_cut, test_nguong_theo_model, test_rut_ket_qua, test_rut_tham_so, test_chan_doan_rut_gon, test_luu_truoc_khi_rut, test_doc, test_trang, test_gui):
+    for t in (test_pick, test_prepare, test_redirect, test_protected, test_note_reminder, test_tien_do, test_cut, test_nguong_theo_model, test_rut_ket_qua, test_rut_tham_so, test_chan_doan_rut_gon, test_luu_truoc_khi_rut, test_nhan_loi, test_cung_loi, test_doc, test_trang, test_gui):
         t()

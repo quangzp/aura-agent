@@ -57,8 +57,9 @@ class VnptAgent(BaseAgent):
                     screen_model=None if forced else models.get("v-flash"),
                     scan_model=None if forced else models.get("v-flash"),
                     long_models=frozenset(m for k, m in models.items() if k == "v-flash"),
-                    # v-pro tính gấp 4 token v-flash ở vòng 2 nên chỉ dùng khi hai model kia đều kẹt.
+                    # v-pro tính gấp 4 token v-flash ở vòng 2 nên chỉ dùng khi hai model kia đang lỗi, hoặc vài lượt khi kẹt ở một lỗi.
                     fallback_models=[] if forced else [models[m] for m in ("v-swift", "v-flash", "v-pro") if m in models],
+                    strong_model=None if forced else models.get("v-pro"),
                     # HARNESS_THINKING=1 bật suy luận khi chạy thử; mặc định tắt.
                     thinking=os.environ.get("HARNESS_THINKING") == "1",
                     instruction=instruction,

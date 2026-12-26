@@ -12,6 +12,7 @@ from openai import AsyncOpenAI
 
 from .context import SHELL_DIR, compact_history, drop_old_images, drop_reopened_images, shell_to_save
 from .documents import save_expiring_images
+from .errors import ErrorTracker
 from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_completion
 from .prompts import MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
 from .screen import ScreenState, screen_tool
@@ -30,6 +31,8 @@ STOP_NEW_CALLS_AT_SEC = 570.0
 # Chỉ để chặn vòng lặp vô tận: bình thường giới hạn giờ dừng bài trước khi tới mức này.
 MAX_MODEL_CALLS = 150
 STUCK_TEMPERATURE = 0.7
+# Đủ để model thay thế đọc lại cách làm, gọi lại rồi xem kết quả.
+STRONG_STEPS = 3
 COMPACT_PROMPT_TOKENS = 24000
 # v-flash nhận tới 128K token và hạn mức mỗi phút cao nhất, nên giữ được hội thoại dài hơn.
 LONG_COMPACT_PROMPT_TOKENS = 48000
@@ -108,6 +111,7 @@ async def run_loop(
     scan_model: str | None = None,
     long_models: frozenset[str] = frozenset(),
     fallback_models: list[str] | None = None,
+    strong_model: str | None = None,
     thinking: bool = False,
     instruction: str,
     environment: BaseEnvironment,
@@ -140,6 +144,8 @@ async def run_loop(
     notes: list[str] = []
     saved_shell: dict[str, str] = {}
     stuck = False
+    strong_left = 0
+    errors = ErrorTracker()
     recent_calls: list[tuple[list[tuple[str, str]], str | None]] = []
     prev_step: tuple[list[tuple[str, str]], list[Any], list[dict[str, Any]]] | None = None
 
@@ -164,8 +170,11 @@ async def run_loop(
                     output_only = True
                     output_only_steps += 1
                     _add_user(messages, MISSING_OUTPUT.format(paths=", ".join(missing)))
-            # Khi lặp, nhắc bằng chữ thường không đủ: đổi sang model kia và tăng độ ngẫu nhiên cho lượt kế tiếp.
+            # Khi lặp y hệt: tăng độ ngẫu nhiên cho lượt kế tiếp, bài màn hình thì đổi luôn sang `model`.
             step_model = model if stuck else chat_model
+            if strong_left:
+                strong_left -= 1
+                step_model = strong_model or step_model
             # Ngưỡng theo model sắp gọi: đổi sang model có ngưỡng thấp hơn thì rút gọn trước khi gửi.
             compact_at = LONG_COMPACT_PROMPT_TOKENS if pool.pick(step_model) in long_models else COMPACT_PROMPT_TOKENS
             if last_prompt > compact_at and not note_reminded and not wrap_up_sent and not any(map(is_progress, notes)):
@@ -311,7 +320,13 @@ async def run_loop(
                 messages[:] = [m for m in messages if id(m) not in drop_ids]
             elif _is_cycle(recent_calls):
                 warning = LOOP_MSG if has_screen else LOOP_MSG_FILES
+            same_error = None if is_cut or wrap_up_sent else errors.add([(raw_args, out) for (_, raw_args), out in zip(cur_calls, raw_outputs)])
+            # Bài màn hình: lời nhắc lặp thao tác nói đúng việc phải làm hơn, nên lời nhắc lỗi chỉ dùng khi chưa có nó.
+            if same_error is not None and has_screen:
+                warning = warning or same_error
             stuck = warning is not None
+            if same_error is not None and not has_screen:
+                warning, strong_left = same_error, STRONG_STEPS
             if warning is not None:
                 last_msg = step_msgs[-1]
                 if isinstance(last_msg["content"], list):
