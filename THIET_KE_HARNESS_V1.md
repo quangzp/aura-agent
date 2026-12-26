@@ -56,7 +56,7 @@ Bên trái là việc agent cần làm, ở giữa là tool nó gọi, bên ph�
 flowchart TD
     subgraph G1["1. Đọc hiểu"]
         direction LR
-        A1["Đọc PDF, bản scan"] --> T1["read_document"] --> U1["pdftotext, trang scan<br/>thì v-swift chép chữ"]
+        A1["Đọc PDF, bản scan"] --> T1["read_document"] --> U1["pdftotext, trang scan<br/>thì v-flash chép chữ"]
         A2["Xem ảnh"] --> T2["view_image"] --> U2["gửi ảnh cho model nhìn"]
         A3["Đọc Excel, Word,<br/>CSV, email"] --> T3["shell"] --> U3["bash, python<br/>trong container"]
     end
@@ -170,7 +170,7 @@ Trích từ lần chạy `d2.duyet-chi-quy.s0100` (22 bước, 238 giây):
 | Tool | Chạy ở đâu |
 |---|---|
 | `shell`, `write_file`, `view_image`, `screen` | trong container |
-| `read_document` | lấy chữ trong container; trang scan thì harness gọi thêm `v-swift` để chép chữ |
+| `read_document` | lấy chữ trong container; trang scan thì harness gọi thêm `v-flash` để chép chữ |
 | `note` | trong harness, không vào container |
 | `finish` | harness chạy script kiểm tra trong container rồi quyết định |
 
@@ -191,7 +191,7 @@ DOCX và XLSX không có tool riêng: đọc bằng script `doc.py` hoặc `open
 ### 4.1. `read_document`
 
 1. Mỗi trang thử lấy chữ bằng `pdftotext`. Trang có từ 20 ký tự trở lên thì dùng luôn.
-2. Trang không có chữ được coi là bản scan: chuyển thành ảnh 100 dpi rồi nhờ `v-swift` chép lại nguyên văn. Mỗi lần gọi tối đa 10 trang, chạy tối đa 4 lần gọi song song.
+2. Trang không có chữ được coi là bản scan: chuyển thành ảnh 150 dpi rồi nhờ `v-flash` chép lại nguyên văn (xem 10.7). Mỗi lần gọi tối đa 10 trang, chạy tối đa 4 lần gọi song song.
 3. Nếu bản chép bị cắt hoặc thiếu trang thì chia đôi nhóm trang và gọi lại.
 4. Toàn bộ chữ được lưu ở `/tmp/doc_text/` trong container để model tìm bằng `grep`, `cat`.
 5. Tài liệu ngắn (đến 6.000 ký tự) trả về nguyên văn. Dài hơn thì trả về danh sách tệp, số trang, dòng đầu và chỗ lưu bản chữ.
@@ -270,7 +270,7 @@ Căn cứ từ `b0001`: 12 bài báo thiếu `openpyxl`, 8 bài gọi công cụ
 
 ## 5. Model
 
-Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`. Chép chữ từ bản scan luôn dùng `v-swift`.
+Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`. Chép chữ từ bản scan dùng `v-flash`, model này đang lỗi hoặc hết hạn mức thì model khác làm thay.
 
 - Vòng lặp chính: `temperature` 0.1, `max_tokens` 8192. Chép chữ: `temperature` 0.
 - Biến `HARNESS_MODEL` đổi được model khi chạy thử để so sánh, không dùng khi nộp.
@@ -455,7 +455,7 @@ Cùng ảnh, cùng câu lệnh chép chữ và tham số của `read_document`. 
 | 9 bảng biểu (33/33 số viết tay đúng ở cả hai) | 2 chỗ sai | 2 chỗ sai |
 | 6 trang scan dày chữ | **37 chỗ sai** | **9 chỗ sai** |
 
-Các trang scan ít chữ còn lại gần như giống nhau. Ở trang dày chữ, `v-flash` thay từ bằng từ khác nghĩa ("ngân sách" thành "nguồn sách") và chép sai tên tệp (`phieu_` thành `phiieu_`). Số token cho cùng một ảnh bằng nhau, nên khi quy đổi `v-flash` rẻ bằng nửa; nhưng chép scan chỉ chiếm 0.7% token của `b0001`. Kết luận: giữ `v-swift` cho `read_document`.
+Các trang scan ít chữ còn lại gần như giống nhau. Ở trang dày chữ, `v-flash` thay từ bằng từ khác nghĩa ("ngân sách" thành "nguồn sách") và chép sai tên tệp (`phieu_` thành `phiieu_`). Số token cho cùng một ảnh bằng nhau, nên khi quy đổi `v-flash` rẻ bằng nửa; nhưng chép scan chỉ chiếm 0.7% token của `b0001`. Kết luận lúc đó: giữ `v-swift` cho `read_document`. Lần đo này dùng ảnh 100 dpi; ngày 26/12 đo lại ở 150 dpi và đổi sang `v-flash` (xem 10.7).
 
 Ở phiếu viết tay, hai model thường sai ở chỗ khác nhau: chỉ một trường bị cả hai đọc sai giống nhau. Cho hai model cùng đọc rồi xem lại chỗ lệch có thể bắt được phần lớn lỗi; chưa làm.
 
@@ -491,6 +491,25 @@ Hai thay đổi: `read_document` cho biết ảnh gốc của trang scan (mục 
 - `d4.hoa-don-viet-tay.s0104`: agent chép đúng chữ "sáu trăm năm mươi nghìn" nhưng tự nhẩm thành 30.500.000, thấy lệch với 30.650.000 rồi ghi luôn số sai.
 - `d5.doi-chieu-ba-ben.s0102`: dòng nhắc hiện đủ ở 4 tệp scan và cả 4 đều được chép đúng, nên lỗi không do đọc ảnh. Script đầu so nhầm hóa đơn với `con_lai`; agent từ chối hai phiếu rồi mới viết script thứ hai cho kết quả đúng, sau đó tự biện giải để giữ kết quả sai.
 
+### 10.7. Chuyển đọc trang scan sang `v-flash`, 150 dpi (26/12)
+
+Đọc 40 trang scan lấy từ 10 loại bài, mỗi cách một lượt. Mốc so là bản chép của `v-swift` ở 200 dpi, sửa một chỗ theo ảnh gốc, nên lỗi mà cả hai cùng mắc có thể bị sót.
+
+| Cách đọc | Trang lệch | Token vào |
+|---|---|---|
+| `v-swift`, 100 dpi (cách cũ) | 4 | 16.978 |
+| `v-flash`, 100 dpi | 7, ba trang công văn sai nhiều từ | 16.978 |
+| **`v-flash`, 150 dpi** | **2** | 37.569 |
+| `v-flash`, 200 dpi | 8, phần lớn ghi ✗ thành X | 65.599 |
+
+Đọc thêm 20 trang dày chữ khác: `v-flash` 150 dpi đọc `TRU_SO` thành `TRU_S0` (`v-swift` đọc đúng), `KHHDon` thành `KHDDon` và `phieu_bo_sung` thành `phiem_bo_sung` (`v-swift` cũng sai hai chỗ này, theo cách khác).
+
+Chạy hai bài có đúng các trang đó, mỗi bài một lượt, tự đối chiếu: `d5.doi-chieu-ba-ben.s0101` ra cùng quyết định với lượt dùng `v-swift`; `d5.don-hang-b2b.s0101` sai tổng tiền một đơn do suy luận nhầm bước hủy điều chỉnh, không do đọc scan (agent tự ghi lại đúng `TRU_SO`).
+
+Chất lượng hai cách gần ngang nhau. Chọn `v-flash` vì hạn mức token mỗi phút tính riêng từng model, nên đọc scan không còn lấy phần của `v-swift`. Số token quy đổi ở vòng 2 gần bằng nhau.
+
+Cũng đã thử `markitdown-ocr` với `v-swift` trên 40 trang này: sai chữ ở 9 trang, mất cấu trúc bảng ở 2 trang, tốn 40 lượt gọi thay vì 4, nên không dùng.
+
 ## 11. Điểm yếu đã biết
 
 - Chữ viết tay: agent chỉ đọc một lần bằng một model, đọc sai thì không có gì phát hiện.
@@ -506,6 +525,7 @@ Hai thay đổi: `read_document` cho biết ảnh gốc của trang scan (mục 
 - Nhiều thao tác trong một nhóm dùng chung một ảnh. Thao tác trước làm đổi bố cục thì số ô của thao tác sau có thể sai; hiện chỉ dặn trong prompt.
 - `openpyxl` làm mất ảnh và biểu đồ khi lưu lại tệp Excel; kỹ năng bảng tính có dặn, chưa có bài nào để thử.
 
+- Chép scan có thể sai một ký tự trong mã hoặc tên tệp (`TRU_SO` thành `TRU_S0`); dòng nhắc kèm ảnh gốc là cách phòng duy nhất (xem 10.7).
 - Quy tắc trong prompt về đối chiếu số bằng script không được `v-swift` làm theo (xem 10.6).
 - Agent có thể bấm duyệt, từ chối khi chưa kiểm lại script; khi thấy kết quả sau mâu thuẫn với việc đã làm thì bảo vệ việc đã làm.
 - `v-swift` có lúc viết lặp tới khi chạm `max_tokens` (8 lần trong 191 lượt đã lưu, ở 2 lượt chạy). Harness cắt bớt đoạn lặp trong hội thoại và cho model khác làm lượt sau, nhưng lượt bị lặp vẫn tốn thời gian.

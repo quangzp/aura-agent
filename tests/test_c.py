@@ -136,6 +136,9 @@ async def main():
     out = tool_messages(REQUESTS[-1])
     first = out[0]["content"] if out else ""
     check("read_document: scan + text returned", exc is None and first.startswith("[read_document]") and first.count("CHU SCAN") == 3 and "Quy chế trang một" in first, (repr(exc), first[:300]))
+    vision = [q["model"] for q in REQUESTS if isinstance(q["messages"][-1]["content"], list) and len(q["messages"]) == 1]
+    chat = {q["model"] for q in REQUESTS if len(q["messages"]) > 1}
+    check("read_document: scan pages go to v-flash, the task stays on v-swift", len(vision) == 1 and vision[0].endswith("v-flash") and all(m.endswith("v-swift") for m in chat), (vision, chat))
     check("read_document: cached second read, no new vision call", len(REQUESTS) == 4 and "CHU SCAN" in out[1]["content"], (len(REQUESTS), out[-1]["content"][:200]))
     t = json.loads(traj)
     subs = t["steps"][0].get("sub_calls", [])

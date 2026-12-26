@@ -55,6 +55,7 @@ class VnptAgent(BaseAgent):
                     client=client,
                     model=models[forced or "v-swift"],
                     screen_model=None if forced else models.get("v-flash"),
+                    scan_model=None if forced else models.get("v-flash"),
                     long_models=frozenset(m for k, m in models.items() if k == "v-flash"),
                     # v-pro tính gấp 4 token v-flash ở vòng 2 nên chỉ dùng khi hai model kia đều kẹt.
                     fallback_models=[] if forced else [models[m] for m in ("v-swift", "v-flash", "v-pro") if m in models],
