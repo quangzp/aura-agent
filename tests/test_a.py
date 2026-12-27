@@ -137,9 +137,11 @@ async def main():
     check("400 not retried", type(exc) is openai.BadRequestError and len(REQUESTS) == 1, (repr(exc), len(REQUESTS)))
 
     many = reply(calls=[(f"t{i}", "shell", '{"command": "echo BIG"}') for i in range(9)], prompt=43000)
-    _, _, exc, _ = await run([many, reply(calls=[("f", "finish", '{"summary": ""}')])])
+    # Lượt vượt ngưỡng đầu tiên chỉ nhắc ghi chú, lượt sau mới rút gọn.
+    _, _, exc, _ = await run([many, reply(calls=[("t9", "shell", '{"command": "echo BIG"}')], prompt=43000), reply(calls=[("f", "finish", '{"summary": ""}')])])
+    before = [len(m["content"]) for m in tool_messages(REQUESTS[1])]
     lengths = [len(m["content"]) for m in tool_messages(REQUESTS[-1])]
-    check("history compacted over 42k", exc is None and len(lengths) == 9 and max(lengths[:3]) < 300 and min(lengths[3:]) > 1000, lengths)
+    check("history compacted over 42k", exc is None and min(before) > 1000 and len(lengths) == 10 and max(lengths[:4]) < 900 and min(lengths[4:]) > 1000, (before, lengths))
 
     _, _, exc, _ = await run([many, error(400, "bad_request"), reply(calls=[("f", "finish", '{"summary": ""}')])])
     check("context-length 400 compacts and retries once", exc is None and len(REQUESTS) == 3, (repr(exc), len(REQUESTS)))

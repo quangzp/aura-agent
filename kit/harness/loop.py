@@ -4,18 +4,21 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import tempfile
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from openai import AsyncOpenAI
 
-from .context import compact_history, drop_old_images, drop_reopened_images
+from .context import SHELL_DIR, compact_history, drop_old_images, drop_reopened_images, shell_to_save
 from .documents import save_expiring_images
+from .errors import ErrorTracker
 from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_completion
 from .prompts import MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
 from .screen import ScreenState, screen_tool
 from .skills import prepare
-from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool
+from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool, is_progress
 from .trajectory import TrajectoryLogger
 from .verify import check, format_problems, missing_outputs, snapshot
 
@@ -26,12 +29,14 @@ if TYPE_CHECKING:
 TASK_BUDGET_SEC = 585.0
 WRAP_UP_AT_SEC = 480.0
 STOP_NEW_CALLS_AT_SEC = 570.0
-MAX_MODEL_CALLS = 90
+# Chỉ để chặn vòng lặp vô tận: bình thường giới hạn giờ dừng bài trước khi tới mức này.
+MAX_MODEL_CALLS = 150
 # Nhiệt độ 0 để ba lượt chấm cho cùng kết quả; khi lặp thì tăng nhẹ để thoát vòng.
 TEMPERATURE = 0.0
 STUCK_TEMPERATURE = 0.3
-# Trần token thật (vào + ra) mỗi bài, vì hạn mức cả đội có hạn. Ở b0001 trung vị 565 nghìn/bài,
-# 10% bài trên 1,2 triệu và phần lớn trong số đó đang lặp. Chạm mốc đầu thì nhắc chốt như khi gần hết giờ,
+# Đủ để model thay thế đọc lại cách làm, gọi lại rồi xem kết quả.
+STRONG_STEPS = 3
+# Trần token thật (vào + ra) mỗi bài, vì hạn mức cả đội có hạn. Chạm mốc đầu thì nhắc chốt như khi gần hết giờ,
 # chạm mốc sau thì thôi gọi model.
 TOKEN_WRAP_UP = int(os.environ.get("HARNESS_TOKEN_WRAP_UP") or 900_000)
 TOKEN_STOP = int(os.environ.get("HARNESS_TOKEN_STOP") or 1_300_000)
@@ -46,6 +51,7 @@ REPEAT_MSG = "\n[Bạn vừa lặp lại y hệt lệnh trước và nhận cùn
 LOOP_MSG = "\n[Bạn đang lặp đi lặp lại đúng mấy bước vừa rồi mà không tiến triển. Những số đã bấm không đưa tới nơi bạn nghĩ. Đừng làm lại lần nữa: đọc lại đề và sổ ghi chú, rồi chọn số khác hoặc chuyển sang việc tiếp theo.]"
 LOOP_MSG_FILES = "\n[Bạn đang lặp đi lặp lại đúng mấy bước vừa rồi và nhận lại cùng kết quả, xem thêm cũng không có gì mới. Dùng những gì đã đọc được ở trên để làm bước tiếp theo của đề; chỗ nào chưa chắc thì chỉ xem lại đúng chỗ đó một lần.]"
 MAX_LOOP_PERIOD = 4
+SAVE_SHELL_TIMEOUT_SEC = 10
 # Lượt chỉ viết chữ tới khi bị cắt thường là một đoạn lặp đi lặp lại: chỉ giữ phần đầu trong hội thoại.
 CUT_TEXT_CHARS = 1500
 
@@ -67,6 +73,23 @@ def _add_user(messages: list[dict[str, Any]], text: str) -> None:
         messages[-1]["content"] = f"{messages[-1]['content']}\n\n{text}"
     else:
         messages.append({"role": "user", "content": text})
+
+
+async def _save_shell(messages: list[dict[str, Any]], saved: dict[str, str], environment: BaseEnvironment, deadline: float) -> None:
+    """Lưu vào container bản đầy đủ của các lượt shell sắp rút gọn; chỉ ghi nhận đường dẫn khi đã lưu xong."""
+    texts = shell_to_save(messages, saved=saved)
+    timeout = min(SAVE_SHELL_TIMEOUT_SEC, deadline - time.monotonic())
+    if not texts or timeout <= 0:
+        return
+    names = {tc_id: f"{n}.txt" for n, tc_id in enumerate(texts, len(saved) + 1)}
+    try:
+        with tempfile.TemporaryDirectory(prefix="vnpt_shell_") as tmp:
+            for tc_id, text in texts.items():
+                (Path(tmp) / names[tc_id]).write_text(text, encoding="utf-8", newline="\n")
+            await asyncio.wait_for(environment.upload_dir(tmp, SHELL_DIR), timeout)
+    except Exception:
+        return  # không lưu được thì đoạn thay thế chỉ không có đường dẫn
+    saved.update({tc_id: f"{SHELL_DIR}/{name}" for tc_id, name in names.items()})
 
 
 def _cut_message(name: str) -> str:
@@ -92,8 +115,10 @@ async def run_loop(
     client: AsyncOpenAI,
     model: str,
     screen_model: str | None = None,
+    scan_model: str | None = None,
     long_models: frozenset[str] = frozenset(),
     fallback_models: list[str] | None = None,
+    strong_model: str | None = None,
     thinking: bool = False,
     instruction: str,
     environment: BaseEnvironment,
@@ -124,7 +149,10 @@ async def run_loop(
     keep_images = KEEP_SCREEN_IMAGES if has_screen else KEEP_FILE_IMAGES
     image_texts: dict[tuple[str, str], tuple[str, str]] = {}
     notes: list[str] = []
+    saved_shell: dict[str, str] = {}
     stuck = False
+    strong_left = 0
+    errors = ErrorTracker()
     recent_calls: list[tuple[list[tuple[str, str]], str | None]] = []
     prev_step: tuple[list[tuple[str, str]], list[Any], list[dict[str, Any]]] | None = None
 
@@ -150,17 +178,21 @@ async def run_loop(
                     output_only = True
                     output_only_steps += 1
                     _add_user(messages, MISSING_OUTPUT.format(paths=", ".join(missing)))
-            # Khi lặp, nhắc bằng chữ thường không đủ: đổi sang model kia và tăng độ ngẫu nhiên cho lượt kế tiếp.
-            # Bài màn hình thì giữ v-flash, vì v-swift chọn số trên ảnh kém hơn.
+            # Khi lặp: tăng nhẹ độ ngẫu nhiên và đổi model cho lượt kế tiếp; bài màn hình giữ v-flash
+            # vì v-swift chọn số trên ảnh kém hơn. Lỗi lặp lại thì cho model mạnh vài lượt.
             step_model = model if stuck and not has_screen else chat_model
+            if strong_left:
+                strong_left -= 1
+                step_model = strong_model or step_model
             # Ngưỡng theo model sắp gọi: đổi sang model có ngưỡng thấp hơn thì rút gọn trước khi gửi.
             compact_at = LONG_COMPACT_PROMPT_TOKENS if pool.pick(step_model) in long_models else COMPACT_PROMPT_TOKENS
-            if last_prompt > compact_at and doc_cache and not notes and not note_reminded and not wrap_up_sent:
-                # Hoãn rút gọn một lượt để model kịp ghi lại điều đã đọc.
+            if last_prompt > compact_at and not note_reminded and not wrap_up_sent and not any(map(is_progress, notes)):
+                # Hoãn rút gọn một lượt để model kịp ghi lại điều đã đọc và việc đã làm.
                 note_reminded = True
                 _add_user(messages, NOTE_REMINDER)
             elif last_prompt > compact_at:
-                compact_history(messages, keep_recent_tools=6, keep_images=True)
+                await _save_shell(messages, saved_shell, environment, deadline)
+                compact_history(messages, keep_recent_tools=6, keep_images=True, saved=saved_shell)
             drop_reopened_images(messages)
             if not wrap_up_sent:
                 await save_expiring_images(
@@ -238,14 +270,14 @@ async def run_loop(
                 elif output_only and name not in OUTPUT_TOOLS:
                     output, done = f"Error ({name}): tạm khóa cho tới khi ghi xong tệp kết quả.", False
                 else:
-                    prev_notes = len(notes)
+                    prev_notes = list(notes)
                     output, done = await execute_tool(
                         name,
                         raw_args,
                         environment,
                         deadline,
                         client=client,
-                        model=model,
+                        model=scan_model or model,
                         trajectory=trajectory,
                         doc_cache=doc_cache,
                         doc_counts=doc_counts,
@@ -253,7 +285,7 @@ async def run_loop(
                         screen_state=screen_state,
                         pool=pool,
                     )
-                    if len(notes) > prev_notes:
+                    if notes != prev_notes:
                         messages[0]["content"] = (
                             base_system + "\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes)
                         )
@@ -297,7 +329,13 @@ async def run_loop(
                 messages[:] = [m for m in messages if id(m) not in drop_ids]
             elif _is_cycle(recent_calls):
                 warning = LOOP_MSG if has_screen else LOOP_MSG_FILES
+            same_error = None if is_cut or wrap_up_sent else errors.add([(raw_args, out) for (_, raw_args), out in zip(cur_calls, raw_outputs)])
+            # Bài màn hình: lời nhắc lặp thao tác nói đúng việc phải làm hơn, nên lời nhắc lỗi chỉ dùng khi chưa có nó.
+            if same_error is not None and has_screen:
+                warning = warning or same_error
             stuck = warning is not None
+            if same_error is not None and not has_screen:
+                warning, strong_left = same_error, STRONG_STEPS
             if warning is not None:
                 last_msg = step_msgs[-1]
                 if isinstance(last_msg["content"], list):

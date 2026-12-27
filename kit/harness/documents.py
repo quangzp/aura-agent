@@ -31,6 +31,8 @@ CONTAINER_TIMEOUT_SEC = 180
 TRANSCRIBE_RESERVE_SEC = 105.0
 TRANSCRIBE_MAX_TOKENS = 8192
 PAGES_PER_CALL = 10
+# Đo trên 60 trang scan: v-flash ở 100 DPI rớt nhiều chữ ở trang dày, 150 DPI đỡ hẳn nhưng chưa hết; 200 DPI không hơn mà tốn token.
+SCAN_DPI = 150
 MAX_CONCURRENT_PAGES = 4
 UNREAD_MARKER = "[chưa đọc được]"
 IMAGE_TEXT_BUDGET_SEC = 40.0
@@ -133,7 +135,7 @@ for pdf in pdfs:
             text_pages[str(p)] = raw.strip("\f").rstrip()
         else:
             prefix = f"{img_dir}/{name}_p{p}"
-            subprocess.run(["pdftoppm", "-r", "100", "-png", "-singlefile", "-f", str(p), "-l", str(p), pdf, prefix], capture_output=True, stdin=subprocess.DEVNULL)
+            subprocess.run(["pdftoppm", "-r", str(req["dpi"]), "-png", "-singlefile", "-f", str(p), "-l", str(p), pdf, prefix], capture_output=True, stdin=subprocess.DEVNULL)
             img = f"{prefix}.png"
             if os.path.isfile(img):
                 scan_images[str(p)] = img
@@ -453,7 +455,7 @@ async def read_document(
     cached_by_path: dict[str, list[int]] = {}
     for doc_path, p in cache:
         cached_by_path.setdefault(doc_path, []).append(p)
-    payload = json.dumps({"path": norm_path, "pages": list(page_range) if page_range else None, "cached": cached_by_path})
+    payload = json.dumps({"path": norm_path, "pages": list(page_range) if page_range else None, "cached": cached_by_path, "dpi": SCAN_DPI})
     cmd = f"python3 - {shlex.quote(payload)} <<'__DOC_EOF__'\n{_CONTAINER_SCRIPT}\n__DOC_EOF__"
     res = await environment.exec(f"bash -c {shlex.quote(cmd)}", timeout_sec=max(1, min(CONTAINER_TIMEOUT_SEC, int(rem))))
     if res.return_code != 0 or not (res.stdout or "").strip():

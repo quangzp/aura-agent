@@ -165,7 +165,10 @@ async def main():
     ms = REQUESTS[-1]["messages"]
     tm = [m for m in ms if m["role"] == "tool"]
     ids = [c["id"] for m in ms for c in m.get("tool_calls", [])]
-    check("repeat: earlier copies removed, pairs intact", e is None and ids == ["w4"] and [m["tool_call_id"] for m in tm] == ids and tm[0]["content"].count("lặp lại y hệt") == 1, (repr(e), ids, tm))
+    check("repeat: earlier copies removed, pairs intact", e is None and ids == ["w4"] and [m["tool_call_id"] for m in tm] == ids and tm[0]["content"].count("đã gặp 4 lần") == 1 and "lặp lại y hệt" not in tm[0]["content"], (repr(e), ids, tm))
+    _, _, e, _ = await run([one("w1"), one("w2"), one("w3"), f("1")])
+    tm = [m for m in REQUESTS[-1]["messages"] if m["role"] == "tool"]
+    check("repeat: plain reminder before the same-error one", e is None and len(tm) == 1 and tm[0]["content"].count("lặp lại y hệt") == 1, (repr(e), tm))
     check("repeat: trajectory keeps every step", len(json.loads(traj)["steps"]) == 5 and "lặp lại y hệt" in traj)
     a = lambda i, c: reply(calls=[(i, "shell", json.dumps({"command": c}))])
     await run([a("x1", "ls"), a("x2", "pwd"), a("x3", "ls"), f("1")])

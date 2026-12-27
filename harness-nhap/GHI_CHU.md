@@ -38,3 +38,4 @@
 - `write_code` (giao `v-flash` viết script): đo thấy không hơn.
 - `v-pro` soát script trước khi chạy: `d1` vẫn 0,375, tốn thêm khoảng 1 phút, còn nhận xét thừa.
 - `v-pro` soát tệp kết quả: thử trên 10 lượt cũ, bắt 2/6 lượt sai, trượt cả 3 lượt `d1`, không báo nhầm lượt đúng. Chưa chạy trong lượt thật.
+- Lời nhắc và quy trình 6 bước cụ thể hơn (26/12/2026): 6 bài mẫu điểm bằng nhau (`d1` 622 giây so với 272 giây); 4 bài public tự đối chiếu: hơn ở 2 bài, kém ở 2 bài. Mỗi bài một lượt. Lỗi lặp lại: tóm tắt đề vào sổ làm mất mẫu kết quả nên ghi sai loại mã. Người dùng quyết định bỏ.

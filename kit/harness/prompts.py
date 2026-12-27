@@ -22,8 +22,27 @@ NUDGE_CUT_TEXT = (
 WRAP_UP_PROMPT = "Sắp hết thời gian hoặc số bước: hãy viết và ghi ngay các kết quả đầu ra theo đúng yêu cầu, kiểm tra lại rồi gọi `finish`."
 
 NOTE_REMINDER = (
-    "Kết quả của các bước cũ sắp bị rút gọn mà sổ ghi chú còn trống. Ghi ngay bằng `note` những quy định, ngoại lệ, số và mã "
-    "đã đọc mà bạn còn cần, kèm tên tệp và trang."
+    "Kết quả của các bước cũ sắp bị rút gọn. Trong lượt này hãy gọi `note` riêng cho từng phần dưới đây, có thể gọi kèm công cụ của bước tiếp theo:\n"
+    "- Quy định, ngoại lệ, số và mã đã đọc mà bạn còn cần nhưng chưa có trong sổ, kèm tên tệp và trang.\n"
+    "- Một mục mở đầu bằng `TIẾN ĐỘ:`, gồm việc đã xong (chỉ ghi việc đã thấy kết quả), việc còn lại theo đề, tệp và script đang dùng.\n"
+    "Về sau, mỗi khi xong thêm một phần lớn thì ghi lại mục `TIẾN ĐỘ:`; bản mới tự thay bản cũ."
+)
+
+# Ba mức nhắc khi cùng một lỗi lặp lại. Câu cấm né lỗi nằm ở mọi mức: từng có lượt chạy không duyệt được thì quay sang từ chối.
+SAME_ERROR = (
+    "\n[Cùng một lỗi đã gặp {count} lần: «{error}». Ngừng sửa lệnh từng chút. Quay lại nơi mô tả đúng cách làm "
+    "(tài liệu, trang có biểu mẫu, mã của trang, `--help`), đọc xem thao tác này cần gì rồi mới thử lại. "
+    "Không đổi sang thao tác nghiệp vụ khác chỉ để tránh lỗi.]"
+)
+SAME_ERROR_AGAIN = (
+    "\n[Bạn đã gặp cùng lỗi này {count} lần: «{error}». Thông báo có thể không chỉ đúng nguyên nhân. Trước khi gọi lại thao tác đó, "
+    "BẮT BUỘC mở lại nguồn (tài liệu, mã của trang hoặc danh sách thao tác hợp lệ) và đối chiếu từng thứ: địa chỉ, tên trường, kiểu giá trị. "
+    "Không đổi sang thao tác nghiệp vụ khác chỉ để tránh lỗi.]"
+)
+SAME_ERROR_SKIP = (
+    "\n[Đã gặp cùng lỗi này {count} lần: «{error}». Tạm gác thao tác đó: để nguyên trạng thái của mục đang lỗi, "
+    "không đóng, hủy, từ chối hay thay bằng thao tác khác. Làm xong các phần độc lập còn lại của đề trước, còn thời gian mới quay lại; "
+    "nếu vẫn không được thì ghi rõ trong phần tóm tắt là mục nào chưa làm được.]"
 )
 
 MISSING_OUTPUT = (

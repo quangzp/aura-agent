@@ -56,7 +56,7 @@ Bên trái là việc agent cần làm, ở giữa là tool nó gọi, bên ph�
 flowchart TD
     subgraph G1["1. Đọc hiểu"]
         direction LR
-        A1["Đọc PDF, bản scan"] --> T1["read_document"] --> U1["pdftotext, trang scan<br/>thì v-swift chép chữ"]
+        A1["Đọc PDF, bản scan"] --> T1["read_document"] --> U1["pdftotext, trang scan<br/>thì v-flash chép chữ"]
         A2["Xem ảnh"] --> T2["view_image"] --> U2["gửi ảnh cho model nhìn"]
         A3["Đọc Excel, Word,<br/>CSV, email"] --> T3["shell"] --> U3["bash, python<br/>trong container"]
     end
@@ -69,7 +69,7 @@ flowchart TD
         C1["Tính toán, lọc,<br/>sửa Excel"] --> T5["shell"] --> U5["bash, python<br/>trong container"]
         C2["Tạo tệp kết quả"] --> T6["write_file"] --> U6["ghi tệp vào container"]
         C3["Bấm, gõ trong<br/>phần mềm"] --> T7["screen"] --> U7["đánh số ô, bấm và gõ<br/>bằng xdotool hoặc HTTP"]
-        C4["Thao tác trang web<br/>của bài"] --> T8["shell"] --> U8["trang.py để đọc,<br/>curl để gửi biểu mẫu"]
+        C4["Thao tác trang web<br/>của bài"] --> T8["shell"] --> U8["trang.py để đọc,<br/>gui.py để gửi"]
     end
     subgraph G4["4. Kiểm tra"]
         direction LR
@@ -89,13 +89,13 @@ Bốn giai đoạn là thứ tự được dặn trong hướng dẫn, không ph
 | Trước mỗi lần gọi model | bỏ ảnh cũ, rút gọn kết quả cũ khi quá dài |
 | Khi gateway lỗi hoặc hết lượt | chờ rồi gọi lại, model đang lỗi được nghỉ 60 giây và model khác làm thay |
 | Khi model gõ tên công cụ như lệnh shell, hoặc gọi `read_file` | chuyển sang đúng công cụ, hoặc nhắc cách gọi |
-| Khi sắp rút gọn lần đầu mà đã đọc PDF nhưng chưa ghi chú gì | nhắc ghi `note`, hoãn rút gọn một lượt |
+| Khi sắp rút gọn lần đầu mà sổ chưa có mục `TIẾN ĐỘ` | nhắc ghi `note` quy định còn cần và việc đã xong, còn lại; hoãn rút gọn một lượt |
 | Khi model lặp y hệt một lệnh | xóa bước lặp, nhắc đổi cách |
 | Khi bấm hụt nhiều lần cùng chỗ | từ chối bấm tiếp, gửi ảnh mới |
 | Khi sắp hết giờ (giây 480) | nhắc ghi kết quả ngay; tệp kết quả chưa có thì tạm khóa các công cụ khác, tối đa 3 lượt |
 | Sau mỗi bước | ghi nhật ký |
 
-**Chưa làm được:** không tự biết nội dung đáp án đúng hay sai; `v-pro` chỉ được dùng khi hai model kia đang lỗi.
+**Chưa làm được:** không tự biết nội dung đáp án đúng hay sai; `v-pro` chỉ được dùng khi hai model kia đang lỗi hoặc khi kẹt ở một lỗi (xem 10.11).
 
 ### 3.2. Toàn bộ một bài
 
@@ -118,7 +118,7 @@ flowchart TD
     J -- "không" --> L(["Kết thúc"])
 ```
 
-Vòng lặp cũng dừng khi hết giờ, hết 90 bước, hoặc model hai lần liền trả lời mà không gọi tool. Từ giây 480 hoặc bước 86, harness nhắc model ghi kết quả ngay và bỏ qua hai bước kiểm tra sau `finish`.
+Vòng lặp cũng dừng khi hết giờ, hết 150 bước, hoặc model hai lần liền trả lời mà không gọi tool. Từ giây 480 hoặc bước 146, harness nhắc model ghi kết quả ngay và bỏ qua hai bước kiểm tra sau `finish`.
 
 ### 3.3. Agent gọi tool như thế nào
 
@@ -129,7 +129,7 @@ sequenceDiagram
     participant M as Model
     participant H as Harness
     participant C as Container
-    loop Tối đa 90 bước
+    loop Tối đa 150 bước
         H->>M: Lịch sử + danh sách tool
         M->>H: Gọi tool X với tham số Y
         alt Tham số sai
@@ -170,7 +170,7 @@ Trích từ lần chạy `d2.duyet-chi-quy.s0100` (22 bước, 238 giây):
 | Tool | Chạy ở đâu |
 |---|---|
 | `shell`, `write_file`, `view_image`, `screen` | trong container |
-| `read_document` | lấy chữ trong container; trang scan thì harness gọi thêm `v-swift` để chép chữ |
+| `read_document` | lấy chữ trong container; trang scan thì harness gọi thêm `v-flash` để chép chữ |
 | `note` | trong harness, không vào container |
 | `finish` | harness chạy script kiểm tra trong container rồi quyết định |
 
@@ -182,7 +182,7 @@ Trích từ lần chạy `d2.duyet-chi-quy.s0100` (22 bước, 238 giây):
 | `write_file` | ghi tệp UTF-8, tự tạo thư mục cha | |
 | `view_image` | xem ảnh PNG, JPEG | 4 MB; nhắc ghi `note` ngay vì hội thoại chỉ giữ 6 ảnh gần nhất (bài màn hình: 2) |
 | `read_document` | đọc một tệp PDF hoặc mọi PDF trong thư mục, kể cả bản scan | xem mục 4.1 |
-| `note` | sổ ghi chú, luôn nằm trong system prompt nên không bị rút gọn | 6.000 ký tự |
+| `note` | sổ ghi chú, luôn nằm trong system prompt nên không bị rút gọn | 6.000 ký tự; mục mở đầu bằng `TIẾN ĐỘ` chỉ giữ bản mới nhất |
 | `finish` | báo xong, kích hoạt kiểm tra ở mục 7 | |
 | `screen` | thao tác phần mềm trên màn hình | chỉ bật cho bài màn hình, xem mục 4.2 |
 
@@ -191,7 +191,7 @@ DOCX và XLSX không có tool riêng: đọc bằng script `doc.py` hoặc `open
 ### 4.1. `read_document`
 
 1. Mỗi trang thử lấy chữ bằng `pdftotext`. Trang có từ 20 ký tự trở lên thì dùng luôn.
-2. Trang không có chữ được coi là bản scan: chuyển thành ảnh 100 dpi rồi nhờ `v-swift` chép lại nguyên văn. Mỗi lần gọi tối đa 10 trang, chạy tối đa 4 lần gọi song song.
+2. Trang không có chữ được coi là bản scan: chuyển thành ảnh 150 dpi rồi nhờ `v-flash` chép lại nguyên văn (xem 10.7). Mỗi lần gọi tối đa 10 trang, chạy tối đa 4 lần gọi song song.
 3. Nếu bản chép bị cắt hoặc thiếu trang thì chia đôi nhóm trang và gọi lại.
 4. Toàn bộ chữ được lưu ở `/tmp/doc_text/` trong container để model tìm bằng `grep`, `cat`.
 5. Tài liệu ngắn (đến 6.000 ký tự) trả về nguyên văn. Dài hơn thì trả về danh sách tệp, số trang, dòng đầu và chỗ lưu bản chữ.
@@ -263,14 +263,15 @@ Script nằm trong `cong_cu/`, được đưa vào `/tmp/cong_cu` của containe
 | Script | Việc |
 |---|---|
 | `doc.py` | đọc chữ của nhiều tệp trong một lần: TXT, CSV, XLSX (cả sheet ẩn, công thức, ghi chú, ô gộp), DOCX, EML, HTML, GZ, PDF có lớp chữ |
-| `trang.py` | đọc trang web thành chữ, bảng, liên kết và các ô của biểu mẫu (ghi rõ ô nào tự điền, ô nào chọn từ danh sách); `--het` lấy đủ mọi trang của bảng ra tệp TSV; trang dài chỉ in phần đầu, phần còn lại lưu ra tệp và liệt kê các mục chưa in; tệp đính kèm trên web được in kèm lệnh tải về |
+| `trang.py` | đọc trang web thành chữ, bảng, liên kết và các ô của biểu mẫu (ghi rõ ô nào tự điền, ô nào chọn từ danh sách); `--het` lấy đủ mọi trang của bảng ra tệp TSV; trang dài chỉ in phần đầu, phần còn lại lưu ra tệp và liệt kê các mục chưa in; tệp đính kèm trên web được in kèm lệnh tải về; trang dựng bằng JavaScript thì in các địa chỉ API và trường phải gửi, lấy từ mã của trang (xem 10.9) |
+| `gui.py` | gửi một biểu mẫu hoặc một lời gọi API: tự gửi cookie, ô ẩn và ô không nêu, đúng kiểu dữ liệu; sai tên ô, sai lựa chọn hoặc nhầm trang thì báo trước khi gửi; chặn gửi trùng; trang hỏi xác nhận thì báo CHƯA XONG và gửi tiếp bằng `--tiep` |
 | `thu_vien.zip` | thư viện `openpyxl` 3.1.5, vì container không cài sẵn |
 
 Căn cứ từ `b0001`: 12 bài báo thiếu `openpyxl`, 8 bài gọi công cụ `read_file` không có, 7 bài gõ `view_image` trong shell, và khoảng 40 bài web phải tự lọc HTML bằng tay.
 
 ## 5. Model
 
-Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`. Chép chữ từ bản scan luôn dùng `v-swift`.
+Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`. Chép chữ từ bản scan dùng `v-flash`, model này đang lỗi hoặc hết hạn mức thì model khác làm thay.
 
 - Vòng lặp chính: `temperature` 0.1, `max_tokens` 8192. Chép chữ: `temperature` 0.
 - Biến `HARNESS_MODEL` đổi được model khi chạy thử để so sánh, không dùng khi nộp.
@@ -284,7 +285,11 @@ Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`
 - Bài màn hình giữ 2 ảnh gần nhất, bài khác giữ 6. Ảnh cũ hơn bị bỏ, dòng chữ đi kèm (đã bấm gì, màn hình đổi ở đâu) được giữ lại.
 - Ảnh của đề (ngoài `/tmp`) sắp bị bỏ thì `v-swift` chép chữ, lưu vào `/tmp/doc_text/` và đặt tối đa 1.500 ký tự vào đúng chỗ của ảnh. Chép lỗi thì ảnh bị bỏ như cũ.
 - Mở lại đúng ảnh đang có trong hội thoại thì chỉ giữ bản mới nhất.
-- Khi prompt vượt 24.000 token (48.000 nếu lượt sắp gọi dùng `v-flash`): rút gọn kết quả tool cũ, giữ nguyên 6 kết quả gần nhất và 4 kết quả `read_document` gần nhất. Tham số tool cũ dài hơn 1.000 ký tự cũng được rút gọn.
+- Khi prompt vượt 24.000 token (48.000 nếu lượt sắp gọi dùng `v-flash`): rút gọn kết quả tool cũ, giữ nguyên 6 kết quả gần nhất và 4 kết quả `read_document` gần nhất.
+  - Kết quả `shell` dài hơn 800 ký tự được thay bằng một dòng `[RUT_GON: shell | exit=… | số dòng | đọc lại: tệp]` kèm 2 dòng đầu và 8 dòng cuối, tối đa 800 ký tự. Kết quả ngắn hơn để nguyên.
+  - Tham số dài hơn 1.000 ký tự giữ mọi khóa và giá trị ngắn, chỉ thay phần ruột bằng số dòng, tên hàm và nơi đọc lại.
+  - Trước khi rút, lệnh và kết quả đầy đủ được lưu vào `/tmp/shell_out/`. Lưu hỏng thì đoạn thay thế không ghi đường dẫn.
+  - `write_file` và `shell` từ chối nội dung có dấu `[RUT_GON:`, để model không ghi đè tệp thật bằng đoạn thay thế.
 - Khi gateway báo quá dài: cắt mạnh hơn rồi gọi lại, tối đa 3 lần.
 - Cặp `tool_calls` và `tool` luôn được giữ đi cùng nhau.
 
@@ -292,10 +297,10 @@ Bài có màn hình: `v-flash` làm chính cả bài. Các bài khác: `v-swift`
 
 | Mốc | Xử lý |
 |---|---|
-| 480 giây hoặc bước 86 | nhắc model ghi kết quả ngay; từ đây `finish` không bị giữ lại nữa |
+| 480 giây hoặc bước 146 | nhắc model ghi kết quả ngay; từ đây `finish` không bị giữ lại nữa |
 | 570 giây | không gọi model thêm |
 | 585 giây | hạn chót cho mọi thao tác |
-| 90 bước | dừng |
+| 150 bước (trước 26/12 là 90) | dừng |
 
 **Lỗi**
 
@@ -455,7 +460,7 @@ Cùng ảnh, cùng câu lệnh chép chữ và tham số của `read_document`. 
 | 9 bảng biểu (33/33 số viết tay đúng ở cả hai) | 2 chỗ sai | 2 chỗ sai |
 | 6 trang scan dày chữ | **37 chỗ sai** | **9 chỗ sai** |
 
-Các trang scan ít chữ còn lại gần như giống nhau. Ở trang dày chữ, `v-flash` thay từ bằng từ khác nghĩa ("ngân sách" thành "nguồn sách") và chép sai tên tệp (`phieu_` thành `phiieu_`). Số token cho cùng một ảnh bằng nhau, nên khi quy đổi `v-flash` rẻ bằng nửa; nhưng chép scan chỉ chiếm 0.7% token của `b0001`. Kết luận: giữ `v-swift` cho `read_document`.
+Các trang scan ít chữ còn lại gần như giống nhau. Ở trang dày chữ, `v-flash` thay từ bằng từ khác nghĩa ("ngân sách" thành "nguồn sách") và chép sai tên tệp (`phieu_` thành `phiieu_`). Số token cho cùng một ảnh bằng nhau, nên khi quy đổi `v-flash` rẻ bằng nửa; nhưng chép scan chỉ chiếm 0.7% token của `b0001`. Kết luận lúc đó: giữ `v-swift` cho `read_document`. Lần đo này dùng ảnh 100 dpi; ngày 26/12 đo lại ở 150 dpi và đổi sang `v-flash` (xem 10.7).
 
 Ở phiếu viết tay, hai model thường sai ở chỗ khác nhau: chỉ một trường bị cả hai đọc sai giống nhau. Cho hai model cùng đọc rồi xem lại chỗ lệch có thể bắt được phần lớn lỗi; chưa làm.
 
@@ -491,6 +496,64 @@ Hai thay đổi: `read_document` cho biết ảnh gốc của trang scan (mục 
 - `d4.hoa-don-viet-tay.s0104`: agent chép đúng chữ "sáu trăm năm mươi nghìn" nhưng tự nhẩm thành 30.500.000, thấy lệch với 30.650.000 rồi ghi luôn số sai.
 - `d5.doi-chieu-ba-ben.s0102`: dòng nhắc hiện đủ ở 4 tệp scan và cả 4 đều được chép đúng, nên lỗi không do đọc ảnh. Script đầu so nhầm hóa đơn với `con_lai`; agent từ chối hai phiếu rồi mới viết script thứ hai cho kết quả đúng, sau đó tự biện giải để giữ kết quả sai.
 
+### 10.7. Chuyển đọc trang scan sang `v-flash`, 150 dpi (26/12)
+
+Đọc 40 trang scan lấy từ 10 loại bài, mỗi cách một lượt. Mốc so là bản chép của `v-swift` ở 200 dpi, sửa một chỗ theo ảnh gốc, nên lỗi mà cả hai cùng mắc có thể bị sót.
+
+| Cách đọc | Trang lệch | Token vào |
+|---|---|---|
+| `v-swift`, 100 dpi (cách cũ) | 4 | 16.978 |
+| `v-flash`, 100 dpi | 7, ba trang công văn sai nhiều từ | 16.978 |
+| **`v-flash`, 150 dpi** | **2** | 37.569 |
+| `v-flash`, 200 dpi | 8, phần lớn ghi ✗ thành X | 65.599 |
+
+Đọc thêm 20 trang dày chữ khác: `v-flash` 150 dpi đọc `TRU_SO` thành `TRU_S0` (`v-swift` đọc đúng), `KHHDon` thành `KHDDon` và `phieu_bo_sung` thành `phiem_bo_sung` (`v-swift` cũng sai hai chỗ này, theo cách khác).
+
+Chạy hai bài có đúng các trang đó, mỗi bài một lượt, tự đối chiếu: `d5.doi-chieu-ba-ben.s0101` ra cùng quyết định với lượt dùng `v-swift`; `d5.don-hang-b2b.s0101` sai tổng tiền một đơn do suy luận nhầm bước hủy điều chỉnh, không do đọc scan (agent tự ghi lại đúng `TRU_SO`).
+
+Chất lượng hai cách gần ngang nhau. Chọn `v-flash` vì hạn mức token mỗi phút tính riêng từng model, nên đọc scan không còn lấy phần của `v-swift`. Số token quy đổi ở vòng 2 gần bằng nhau.
+
+Cũng đã thử `markitdown-ocr` với `v-swift` trên 40 trang này: sai chữ ở 9 trang, mất cấu trúc bảng ở 2 trang, tốn 40 lượt gọi thay vì 4, nên không dùng.
+
+### 10.8. Rút gọn hội thoại có chỉ dẫn mở lại (26/12)
+
+Trước đây tham số dài bị thay bằng `{"_compacted": true}` và kết quả `shell` cũ bị thay bằng một câu chung. Ở b0002, model chép lại `_compacted` 3 lần trong `d2.max-theo-nhom.s0100`, lần nào cũng lỗi.
+
+Phát lại 40 bài vượt ngưỡng của b0002 qua mã mới, không gọi model:
+
+| | Bản cũ | Bản mới |
+|---|---|---|
+| Lượng chữ hội thoại gửi đi | 70,2 triệu ký tự | 78,3 triệu ký tự (tăng 11,5%) |
+| JSON tham số hỏng | 0 | 0 |
+
+Chưa chạy thật với model nên chưa biết số bước và số bài xong thay đổi ra sao. Khi chạy thật cần đếm: số lần bị chặn vì dấu `[RUT_GON:`, và số lần model mở hoặc viết lại script của mình (mốc ở b0002: 5 lần mở lại trong `d5.tra-cuu-bao-hanh.s0101`).
+
+**Ghi tiến độ trước khi rút.** Trước đây chỉ bài đã đọc PDF mà sổ còn trống mới được nhắc ghi chú. Nay bài nào sắp rút gọn lần đầu cũng được nhắc một lần, ghi riêng quy định còn cần và mục `TIẾN ĐỘ` (đã xong, còn lại, tệp đang dùng). Ở b0002, 40/100 bài vượt 24.000 token; lần vượt đầu cao nhất 29.015 token và mỗi lượt tăng nhiều nhất 6.206 token, nên hoãn một lượt không chạm mức 64K. Chưa chạy thật: cần xem model có ghi đúng mục này và có cập nhật về sau không.
+
+### 10.9. Trang dựng bằng JavaScript (27/12)
+
+Đề của 39 bài web chỉ cho địa chỉ trang và cookie, không nhắc tới API. Khoảng 10 bài là trang dựng bằng JavaScript: `trang.py` cũ chỉ in "Đang tải ứng dụng…", agent phải đoán địa chỉ rồi tự đọc mã trang. Ở b0002, nhóm này tốn 146 bước dò API.
+
+Nay khi trang có mã JavaScript mà gần như không có chữ, bảng hay biểu mẫu, `trang.py` đọc các tệp mã cùng máy chủ và in ra địa chỉ đọc, địa chỉ ghi kèm trường phải gửi, tham số truy vấn, và lệnh gọi mẫu. Script nhận theo cú pháp chung (`fetch`, `.post(...)`, hàm bọc có gửi POST), không dựa vào tên tệp hay tiền tố riêng. Trường nào không xác định được thì ghi "chưa rõ trường" thay vì đoán. Script chỉ gửi GET. Tệp JSON được in thẳng nội dung thay vì chỉ báo chỗ lưu.
+
+Kiểm thử có ba kiểu gọi API. Đã thử trên trang thật của 4 bài (`d1`, `d5`, hai bài `d6`): ra đủ địa chỉ đọc và ghi, chỉ `products/{sku}/price` ghi "chưa rõ trường". Chưa chạy thật với model.
+
+### 10.10 Gửi dữ liệu bằng script cố định (27/12/2026)
+
+Trước đây chỉ phần đọc trang có script, còn gửi thì model tự viết `curl` theo hướng dẫn. Cookie gửi sai kiểu khoảng 45 bước ở b0002 và 33 bước ở b0003. Nay `gui.py` lo phần cố định, model chỉ nêu trang, nơi gửi và giá trị. `trang.py` in sẵn lệnh `gui.py` cho từng trang.
+
+Script không tự gửi lại khi mất kết nối và không tự bấm xác nhận: trang xác nhận được in ra để model kiểm tra, rồi model gọi `--tiep`. Đã thử trên trang thật của 4 bài (biểu mẫu thường, bảng sửa hàng loạt, trang có bước xác nhận, API JSON). Chưa chạy với model, nên chưa biết model có dùng thay `curl` hay không.
+
+### 10.11. Nhận ra khi kẹt ở cùng một lỗi (27/12/2026)
+
+Trước đây harness chỉ nhận ra khi lệnh lặp lại y hệt. Ở b0002 có 3 bài mỗi lần sửa lệnh một chút nhưng gặp mãi một lỗi (`d5.don-hang-b2b.s0100` 56 lần), tốn khoảng 2,5 triệu token đầu vào sau thời điểm lẽ ra phải nhắc. Ở bài không có màn hình, cờ kẹt cũng không đổi model.
+
+Nay `errors.py` lấy dòng lỗi từ kết quả gốc của từng bước, bỏ số và mã, rồi đếm. Cùng một lỗi ở 4 trong 6 bước gần nhất thì nhắc, sau đó im 6 bước. Ba mức: đọc lại cách làm; bắt buộc đối chiếu với nguồn; tạm gác, để nguyên mục đang lỗi. Mức nào cũng cấm đổi sang thao tác nghiệp vụ khác để né lỗi. Bài không có màn hình đổi sang `v-pro` trong 3 lượt. Bài màn hình giữ lời nhắc lặp thao tác và cách đổi model đang có; lời nhắc lỗi chỉ dùng khi chưa có lời nhắc nào khác. Đang ở giai đoạn thu dọn cuối giờ thì không nhắc.
+
+Lỗi được nhận theo dấu hiệu rõ (JSON có `error`, HTTP 4xx/5xx, traceback, mã thoát); từ ngữ chỉ xét khi đầu ra rất ngắn, trang HTML thì bỏ CSS, JavaScript và thẻ trước. `grep`, `diff` trả mã 1 không tính là lỗi.
+
+Chạy lại trên log: b0002 nhắc ở 3 bài, đều kẹt thật; b0003 nhắc ở 1 bài, hơi thừa. Không lọc lỗi thì sẽ nhắc oan khoảng 40 bài mỗi đợt. Chưa chạy với model, và chưa có số đo cho thấy `v-pro` gỡ kẹt tốt hơn `v-swift`.
+
 ## 11. Điểm yếu đã biết
 
 - Chữ viết tay: agent chỉ đọc một lần bằng một model, đọc sai thì không có gì phát hiện.
@@ -506,6 +569,7 @@ Hai thay đổi: `read_document` cho biết ảnh gốc của trang scan (mục 
 - Nhiều thao tác trong một nhóm dùng chung một ảnh. Thao tác trước làm đổi bố cục thì số ô của thao tác sau có thể sai; hiện chỉ dặn trong prompt.
 - `openpyxl` làm mất ảnh và biểu đồ khi lưu lại tệp Excel; kỹ năng bảng tính có dặn, chưa có bài nào để thử.
 
+- Chép scan có thể sai một ký tự trong mã hoặc tên tệp (`TRU_SO` thành `TRU_S0`); dòng nhắc kèm ảnh gốc là cách phòng duy nhất (xem 10.7).
 - Quy tắc trong prompt về đối chiếu số bằng script không được `v-swift` làm theo (xem 10.6).
 - Agent có thể bấm duyệt, từ chối khi chưa kiểm lại script; khi thấy kết quả sau mâu thuẫn với việc đã làm thì bảo vệ việc đã làm.
 - `v-swift` có lúc viết lặp tới khi chạm `max_tokens` (8 lần trong 191 lượt đã lưu, ở 2 lượt chạy). Harness cắt bớt đoạn lặp trong hội thoại và cho model khác làm lượt sau, nhưng lượt bị lặp vẫn tốn thời gian.
