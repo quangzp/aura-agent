@@ -1,0 +1,365 @@
+# Thiết kế harness bốn đơn vị (nhánh `dev-nguyen`)
+
+File này ghi quyết định thiết kế và lý do. Tiến độ ở mục 11; chi tiết cài đặt nằm trong code.
+
+## 1. Ý tưởng
+
+Harness ở `main` dồn cả bài vào một hội thoại, dài quá thì rút gọn, nên model có thể mất quy định đã đọc. Bản này tách thành bốn đơn vị, mỗi đơn vị chỉ thấy phần mình cần.
+
+| Đơn vị | Việc | Không làm | Chạy bằng |
+|---|---|---|---|
+| **Plan** | não phụ, như trợ lý: lên plan, chọn mức suy luận cho từng bước, theo dõi trạng thái, sửa plan khi đủ điều kiện | không giải nội dung của bước | `v-swift`, tắt suy luận |
+| **Suy luận** | não chính: giải nội dung từng bước, phân tích bất thường | không lên plan, không gọi công cụ | `v-pro`, mức suy luận thay đổi theo bước |
+| **Thực thi** | viết lệnh, chạy, bấm, báo cáo đúng những gì thấy | không đổi quyết định của đơn vị suy luận | `v-swift`; bài màn hình `v-flash` |
+| **Memory** | giữ dữ liệu đã xử lý theo nhiều tầng, tự chọn đưa gì và chi tiết tới đâu | không kết luận về bài | code; `v-flash` bóc tách tài liệu và chọn dữ liệu khi code chưa đủ |
+
+Nguyên tắc:
+
+1. **Sửa plan là việc đắt.** Bước xong bình thường thì đi tiếp, không hỏi model. Chỉ xét sửa khi có điều kiện ở mục 5.
+2. **Memory nằm ngoài context.** Chỉ map và gói dữ liệu của bước được đưa vào.
+3. **Thiếu thì phải biết là thiếu.** Không cắt bớt dữ liệu trong im lặng.
+4. **Suy luận vừa đủ.** Mặc định dùng mức thấp nhất làm được việc, chỉ tăng khi có lý do. Suy luận nhiều ở việc đơn giản chỉ làm rườm rà.
+5. **Không viết luật riêng cho từng bài.**
+
+## 2. Sơ đồ tổng thể
+
+```mermaid
+flowchart TD
+    DE["Đề bài và môi trường task"] --> MEM
+    MEM[("MEMORY<br/>map, tóm tắt, chi tiết, bản gốc")]
+    PLAN["PLAN, não phụ<br/>v-swift"]
+    SL["SUY LUẬN, não chính<br/>v-pro, nhiều mức"]
+    TT["THỰC THI<br/>v-swift hoặc v-flash"]
+    ENV["Container của task"]
+
+    MEM -- "map, tóm tắt" --> PLAN
+    PLAN -- "bước cần nghĩ, kèm mức suy luận" --> SL
+    SL -- "chỉ dẫn" --> TT
+    PLAN -- "bước cơ học" --> TT
+    TT -- "báo cáo" --> PLAN
+    TT -- "lệnh, thao tác" --> ENV
+    ENV -- "kết quả" --> TT
+    MEM -- "gói dữ liệu" --> SL
+    MEM -- "gói dữ liệu" --> TT
+    TT -- "dữ liệu mới, kết quả bước" --> MEM
+```
+
+## 3. Luồng xử lý một bài
+
+```mermaid
+flowchart TD
+    A["Đọc đề, liệt kê nguồn dữ liệu"] --> B["Dựng memory và map"]
+    B --> C["Plan: soạn plan,<br/>chọn mức suy luận từng bước"]
+    C --> D{"Còn bước nào?"}
+    D -- "còn" --> M["Memory chọn gói dữ liệu"]
+    M --> E{"Bước cần suy luận?"}
+    E -- "có" --> F["Suy luận giải trọn bước<br/>theo mức đã chọn"]
+    E -- "không" --> G["Thực thi làm bước"]
+    F --> G
+    G --> H["Báo cáo, lưu kết quả vào memory"]
+    H --> I{"Code kiểm:<br/>có điều kiện sửa plan?"}
+    I -- "không" --> D
+    I -- "có" --> J["Plan: xét plan"]
+    J -- "giữ nguyên" --> D
+    J -- "sửa các bước còn lại" --> D
+    D -- "hết" --> K["Code kiểm tệp kết quả"]
+    K -- "có lỗi, tối đa 2 lần" --> G
+    K -- "ổn" --> L(["Kết thúc"])
+```
+
+Từ giây 480, bỏ qua mọi bước xét plan: thực thi ghi kết quả đang có rồi kết thúc.
+
+## 4. Plan
+
+Đơn vị plan thấy đề, map, tóm tắt nguồn và danh sách `chua_phan_loai`. Nó chỉ sắp xếp công việc: chia bước, thứ tự, dữ liệu cần, mức suy luận. Nội dung như "đơn này có được duyệt không" thuộc về đơn vị suy luận.
+
+### 4.1. Chia bước
+
+Một bước là **một kết quả kiểm tra được**, đủ để báo xong, chưa xong hay bất thường. Mỗi bước tốn thêm vài lượt gọi, nên càng ít càng tốt: bài chỉ có tệp thường 1–2 bước, bài trên phần mềm thường 3–4, **tối đa 8**.
+
+| Loại | Việc | Quy tắc |
+|---|---|---|
+| `doc` | lấy dữ liệu từ nguồn `CHƯA ĐỌC` | nguồn đã có trong memory thì không cần bước đọc |
+| `tinh` | áp quy định, ra kết quả hoặc quyết định | ghi luôn tệp kết quả |
+| `ghi` | thao tác làm thay đổi phần mềm | **luôn tách riêng**, chỉ chạy khi các bước quyết định đã xong, vì nhiều thao tác không hoàn tác được |
+
+Việc cùng loại, cùng quy định thì gộp: xét 20 phiếu là một bước.
+
+### 4.2. Nội dung một bước
+
+```json
+{
+  "id": "B2",
+  "muc_tieu": "Xét từng đơn, ra bảng quyết định",
+  "loai": "doc | tinh | ghi",
+  "phu_thuoc": ["B1"],
+  "nguon": [],
+  "muc_suy_luan": "bo_qua | tat | thap | vua",
+  "ly_do_muc": "áp một bộ quy định rõ",
+  "can_biet": ["quy định phép năm và ngoại lệ nghỉ ốm", "số ngày còn lại của từng người"],
+  "can_du_lieu": ["#Q03", "#K01"],
+  "gia_dinh": ["mỗi nhân viên có một dòng phép năm"],
+  "tep": ["/tmp/quyet_dinh.json"],
+  "so_muc": 20,
+  "kiem": "đơn nào cũng có quyết định kèm mã quy định"
+}
+```
+
+- `can_biet` nói nhu cầu bằng lời, `can_du_lieu` ghi các mã plan đã biết chắc. Memory lo phần còn lại (mục 6.3).
+- `gia_dinh` chỉ ghi điều mà nếu sai thì phải đổi các bước.
+
+**Model soạn, code sửa.** Lỗi hay gặp thì code tự sửa, không tốn lượt gọi: dồn bước chỉ mở tệp hoặc chỉ chép tệp vào bước liền kề, gắn quy định bị quên vào mọi bước làm việc, bắt đối chiếu bản gốc khi nguồn có thể sai. Code không bao giờ gộp một bước có thể là thao tác vào bước quyết định. Lỗi khác thì model được sửa một lần; hỏng hẳn thì dùng plan dự phòng đọc → quyết định → ghi.
+
+### 4.3. Báo cáo của thực thi
+
+```json
+{
+  "buoc": "B2",
+  "trang_thai": "xong | chua_xong | bat_thuong",
+  "ket_qua": "18 duyệt, 2 từ chối, lưu ở /tmp/quyet_dinh.json",
+  "bang_chung": ["đếm được 20 mục trong tệp"],
+  "gia_dinh_sai": [],
+  "phat_hien_moi": []
+}
+```
+
+Harness không tin riêng lời báo cáo: `tep` và `so_muc` do code tự kiểm.
+
+## 5. Khi nào xét sửa plan
+
+Code kiểm các điều kiện sau mỗi báo cáo, không tốn request. Không có điều kiện nào thì sang bước kế.
+
+| Mã | Điều kiện | Cách nhận ra |
+|---|---|---|
+| DK1 | Bước vẫn chưa xong sau 2 lần làm | bộ đếm |
+| DK2 | Báo xong nhưng không đạt tiêu chí | code kiểm tệp, số mục |
+| DK3 | Một giả định của plan bị sai | `gia_dinh_sai` có nội dung |
+| DK4 | Có nguồn hoặc quy định mới chạm tới bước chưa làm | mục mới trong memory, chưa thuộc bước nào |
+| DK5 | Vừa đọc xong nguồn chưa biết có gì | bước loại `doc` |
+
+```mermaid
+flowchart TD
+    A["Báo cáo của bước"] --> B{"Lỗi kỹ thuật nhỏ?<br/>cú pháp, mạng, bấm trượt"}
+    B -- "có" --> C["Thực thi tự sửa<br/>tối đa 2 lần"]
+    C --> A
+    B -- "không" --> D{"Có DK1 đến DK5?"}
+    D -- "không" --> E["Sang bước kế<br/>0 request"]
+    D -- "có" --> F{"Còn lượt xét plan<br/>và còn giờ?"}
+    F -- "không" --> G["Giữ plan, ghi lại vấn đề,<br/>làm tiếp phần làm được"]
+    F -- "có" --> H["Plan xét lại<br/>1 request, v-swift"]
+    H -- "giữ" --> E
+    H -- "sửa" --> I["Chỉ thay các bước chưa làm"]
+    I --> E
+```
+
+- Xét và sửa nằm trong **cùng một request**: đơn vị plan trả `giu`, hoặc chỉ phần thay đổi, không viết lại cả plan.
+- Bước đã xong không bị sửa. Nếu kết quả cũ sai thì thêm bước khắc phục.
+- Tối đa **3 lần xét** mỗi bài. Nhiều điều kiện cùng lúc thì gộp vào một lần.
+- Sắp hết giờ không phải điều kiện sửa plan: code tự bỏ các bước không bắt buộc và chuyển sang ghi kết quả.
+
+**Điểm yếu đã biết:** bước cho kết quả sai nhưng trông bình thường sẽ không kích hoạt điều kiện nào. Cách giảm: tiêu chí xong phải cụ thể (số mục, tổng tiền), và phần giải bước `ghi` phải đối chiếu lại bảng quyết định với quy định.
+
+## 6. Memory
+
+### 6.1. Các tầng
+
+```mermaid
+flowchart TD
+    T0["Tầng 0: MAP<br/>nguồn nào, quan hệ ra sao, cái nào ghi đè cái nào<br/>luôn trong context"]
+    T1["Tầng 1: tóm tắt từng nguồn"]
+    T2["Tầng 2: mục chi tiết có mã<br/>Q quy định, D dữ liệu, Y yêu cầu, K kết quả"]
+    T3["Tầng 3: bản gốc<br/>chữ của tài liệu, bảng, ảnh"]
+    T0 --> T1 --> T2 --> T3
+    T2 -. "gói dữ liệu của bước" .-> P["Context của suy luận hoặc thực thi"]
+    T0 -. "luôn kèm" .-> P
+```
+
+Ví dụ map:
+
+```text
+NGUỒN: N1 đề | N2 quy_che.pdf | N3 phu_luc.pdf | N4 don.xlsx (2 sheet) | N5 hộp thư (CHƯA ĐỌC)
+QUAN HỆ: N3 sửa đổi N2 từ 01/11/2026 | N4.Don.ma_nv -> N4.NhanVien.ma_nv
+ĐẦU RA: /app/output/answer.json
+```
+
+### 6.2. Bóc tách tài liệu
+
+Code tách tài liệu thành câu có số. `v-flash` chỉ trả về **số câu** nào thuộc mục nào, kèm loại, một dòng mô tả và các mục phải đọc cùng. Code ghép nguyên văn lại từ số câu. Nhờ vậy model không chép sai chữ được, và câu bị bỏ sót lộ ra ngay.
+
+```text
+#Q17  loại: ngoai_le | nguồn: N2, trang 1, Điều 7 | phải đọc cùng: #Q07
+mô tả:      báo cáo khách hàng chỉ xét Lẻ và Sỉ, bỏ Nội bộ        (model viết, chỉ để tra)
+nguyên văn: Báo cáo về khách hàng chỉ xét khách hạng Lẻ và Sỉ; ... (code ghép từ bản gốc)
+```
+
+Mã: `#Q` quy định, `#Y` yêu cầu, `#D` dữ liệu, `#K` kết quả bước, `#B` bối cảnh, `#C` chưa phân loại. Dấu `#` để không lẫn với mã trong đề như YC-812.
+
+- Câu không thuộc mục nào thành `chua_phan_loai`, để đơn vị plan thấy.
+- Câu viết "theo Điều 3" được code nối với Điều 3.
+- Bảng do code đọc, không nhờ model.
+- Mục bị thay thế được đánh dấu, không xóa.
+- Map ghi rõ nguồn nào có thể sai (chữ từ ảnh, bản scan) và nguồn nào `CHƯA ĐỌC`.
+- Model hỏng thì code gom theo từng điều.
+
+### 6.3. Ai chọn dữ liệu đưa vào context
+
+**Memory chọn, không phải đơn vị suy luận.** Muốn chọn thì phải nhìn hết những gì đang có. Để đơn vị suy luận chọn thì phải đưa cả danh mục vào context của nó, đúng thứ cần tránh, lại tốn thêm lượt gọi model đắt nhất.
+
+| Câu hỏi | Ai trả lời |
+|---|---|
+| Bước này **cần biết gì**? | plan, qua `can_biet` và `can_du_lieu` |
+| Lấy **mục nào**? | memory |
+| Nhận rồi, **đã đủ để kết luận chưa**? | đơn vị dùng dữ liệu (suy luận hoặc thực thi) |
+
+Cách chọn:
+
+1. **Cả memory không quá 2.500 token thì đưa hết.** Chọn lúc này chỉ bớt vài trăm token, mà tốn một lượt gọi và có thể thiếu quy định.
+2. Lớn hơn thì **code** lấy các mã trong `can_du_lieu`, mục khớp từ khóa của `can_biet`, rồi kéo theo quy định cùng điều và mục phải đọc cùng.
+3. Phần `can_biet` chưa khớp mục nào thì hỏi **`v-flash`** một lượt ngắn: nó xem danh mục và chỉ trả về mã.
+
+Gói luôn kèm map, và cuối gói liệt kê những mục **chưa đưa vào**. Quy định luôn ở dạng nguyên văn; nghi ngờ thì đưa thừa.
+
+| Đơn vị | Trần gói | Trong đó chừa cho lưu ý (6.5) |
+|---|---|---|
+| Thực thi | 6.000 token | 600 |
+| Suy luận | 12.000 token | 600 |
+
+Hết chỗ thì dữ liệu và bối cảnh chỉ còn tên, không hạ quy định. Quy định vẫn không vừa thì báo plan tách bước.
+
+Thiếu thì thực thi tự tra bằng `nho_xem(mã)`, `nho_tim(từ khóa)`. Đơn vị suy luận không gọi công cụ nên trả `thieu: [...]`; harness bổ sung rồi gọi lại, tối đa một lần mỗi bước. Mỗi lần xin thêm được ghi lại để biết memory chọn thiếu gì.
+
+### 6.4. Bài mà dữ liệu nằm trong phần mềm
+
+Ở bài web và màn hình, phần lớn dữ liệu chưa đọc được lúc đầu. Map ghi nguồn đó là `CHƯA ĐỌC`; bước 1 là thu thập (`doc`), sau đó plan được xét một lần khi đã có dữ liệu thật.
+
+### 6.5. Lưu ý kinh nghiệm
+
+Là cách làm rút ra từ các lượt chạy trên máy đội, tách khỏi dữ liệu của bài. Mỗi bài lúc chấm chạy trong container riêng, chỉ đọc và không có mạng ngoài, nên harness **không học thêm được khi chấm**: mọi lưu ý phải đóng sẵn trong image.
+
+Mỗi đơn vị có danh sách riêng, tối đa 600 token mỗi lượt gọi. Chỗ này chừa cả khi chưa có lưu ý, để thêm sau không đẩy dữ liệu của bài ra. Lưu ý có thể gắn từ khóa để chỉ hiện ở bước liên quan. Nó chỉ là gợi ý: đề và quy định của bài luôn được ưu tiên.
+
+| Đơn vị | Lưu ý nối vào |
+|---|---|
+| Plan | lời nhắc lên plan |
+| Memory | lời nhắc bóc tách và lời nhắc chọn mục |
+| Suy luận, thực thi | cuối gói dữ liệu |
+
+**Được ghi gì.** Thể lệ cấm ghi sẵn đáp án. Phép thử: lưu ý còn đúng khi đổi hết tên, mã và số liệu của bài.
+
+| Được | Không được |
+|---|---|
+| "Ô chọn có sẵn giá trị mặc định: chọn xong nhìn lại rồi mới bấm" | "Phiếu PC-012 thì từ chối" |
+| "Đọc hết hộp thư: thư sau có thể thay yêu cầu trước" | "Bài duyệt chi quỹ có 2 phiếu sai" |
+
+**Quy trình đưa vào kho:**
+
+1. Từ log, lọc chỗ đáng học: bước làm lại, plan bị xét, phải xin thêm dữ liệu, kết quả sai.
+2. `v-pro` đề xuất lưu ý; người trong đội duyệt.
+3. Chạy có và không có lưu ý đó, trên cả dạng bài khác. Không giảm điểm mới đóng gói.
+
+Chỉ 6 bài mẫu có điểm thật. Lượt chạy chưa kiểm chứng thì không rút ra kết luận "làm thế này là đúng".
+
+## 7. Đơn vị suy luận
+
+| Yêu cầu | Khi nào | Trả về |
+|---|---|---|
+| `GIAI_BUOC` | đầu mỗi bước, trừ bước `bo_qua` | quyết định, cách làm, tiêu chí đúng cho **trọn bước** |
+| `PHAN_TICH` | thực thi gặp nội dung khác dự kiến trong bước | chỉ dẫn mới cho bước đó, không đổi plan |
+
+- Mỗi yêu cầu là một request độc lập, không kéo theo hội thoại cũ.
+- Tính tiền, ngày, lọc dữ liệu: chỉ nêu công thức và quy định, để thực thi chạy bằng script.
+
+### 7.1. Mức suy luận
+
+| Mức | Gọi `v-pro` thế nào | Dùng cho |
+|---|---|---|
+| `bo_qua` | không gọi, thực thi làm thẳng theo plan | việc cơ học: tải tệp, liệt kê, đổi định dạng, ghi kết quả đã có |
+| `tat` | không bật suy luận | không phải quyết định gì, chỉ cần chỉ dẫn thao tác; không dùng cho bước `tinh` |
+| `thap` | `reasoning_effort: low` | áp quy định vào dữ liệu để ra quyết định |
+| `vua` | `reasoning_effort: medium` | nhiều ngoại lệ chồng nhau, nguồn mâu thuẫn, đề mơ hồ |
+
+- Plan chọn mức kèm một câu lý do. Phân vân giữa hai mức thì chọn mức thấp hơn.
+- Không dùng `xhigh`: nó không trả lời kịp trong giới hạn 60 giây của một request.
+- Harness chỉ tăng **một mức**, tối đa `vua`, khi bước không đạt tiêu chí hoặc phải `PHAN_TICH`. Phải `PHAN_TICH` thì ít nhất là `thap`. Bước sau trở về mức plan đã chọn.
+- Trả lời bị cắt vì nghĩ quá dài thì hạ một mức, không hạ về `tat`: quyết định sai hại hơn không có chỉ dẫn.
+- Điều chưa biết (như tệp dùng bảng mã nào) thì chỉ dẫn phải bảo thử riêng từng khả năng và nêu dấu hiệu nhận ra cái đúng.
+- Câu trả lời theo mẫu ngắn: quyết định, căn cứ (mã quy định), việc phải làm. Không yêu cầu trình bày dài.
+- Bước `ghi` không hoàn tác được thì không để `bo_qua`, trừ khi quyết định đã có sẵn từ bước trước.
+
+## 8. Đơn vị thực thi
+
+- Mỗi bước là một hội thoại mới: gói dữ liệu, chỉ dẫn nếu có, và công cụ `shell`, `write_file`, `view_image`, `read_document`, `bao_cao`; bài màn hình thêm `screen`. Chỉ có `nho_tim`, `nho_xem` khi gói chưa đưa hết memory.
+- **Tạm thời chưa dùng chỉ dẫn của đơn vị suy luận**: thực thi tự áp quy định trong gói dữ liệu.
+- Việc cơ học mà code làm chắc chắn được thì không để model làm: liệt kê tệp, tách chữ PDF, tách bảng `khóa = giá trị`. Bảng không chắc đủ cặp thì bỏ, vì bảng thiếu hại hơn không có.
+- `v-swift` hay mở mỗi tệp một lượt dù đã có nội dung, nên lần đầu nó mở một tệp thì kèm luôn mọi tệp chữ nhỏ.
+- Chưa tin lời báo "xong": code kiểm tệp trước, rồi model phải nhìn lại đúng nội dung cuối cùng của tệp. Sửa tệp thì phải nhìn lại.
+- Tối đa 18 lượt mỗi bước; mấy lượt cuối khóa công cụ đọc, lượt cuối chỉ để báo cáo.
+- Lỗi kỹ thuật thì tự sửa. Quy định hoặc dữ liệu mâu thuẫn thì báo `bat_thuong`, không tự quyết.
+
+## 9. Ngân sách
+
+Vòng 2, mỗi bài: 600 giây, 30 request/phút, 300.000 token/phút, 5 request cùng lúc. Đội từng đo mỗi bước mất khoảng 8–11 giây, nên thời gian chạm trước số request.
+
+| Việc | Request, bài 5 bước (ước tính) |
+|---|---|
+| Bóc tách tài liệu, chạy song song | 3–5 |
+| Soạn plan | 1 |
+| Memory chọn dữ liệu bằng `v-flash`, khi code chưa đủ | 0–3 |
+| Giải bước, trừ bước `bo_qua` | 3–5 |
+| Thực thi, 4–6 mỗi bước đơn giản | 20–30 |
+| Xét plan, chỉ khi có điều kiện | 0–3 |
+| **Tổng** | **27–47** |
+
+Báo cáo đi kèm lượt thực thi cuối của bước nên không tốn request riêng.
+
+| Mốc (giây) | Xử lý |
+|---|---|
+| khoảng 90 | nên có plan |
+| 420 | thôi xét plan khi chưa tới điểm bắt buộc phải ghi |
+| 480 | ghi kết quả đang có |
+| 570 | không gọi model thêm |
+
+Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v-pro` ×4. Phần tăng do `v-pro` có thể được bù bởi context mỗi bước ngắn hơn; phải đo.
+
+## 10. Cấu trúc code
+
+Đặt trong gói con để script đóng gói lấy theo và không sửa luồng của `main`:
+
+| Tệp trong `kit/harness/bon_don_vi/` | Việc |
+|---|---|
+| `agent.py` | lớp agent riêng, chọn model theo tên |
+| `dieu_phoi.py` | luồng ở mục 3, mốc thời gian |
+| `plan.py` | gọi model lên plan và xét plan, giữ trạng thái, code kiểm DK1–DK5 |
+| `memory.py` | dựng các tầng, cấp gói dữ liệu, tra thêm |
+| `boc_tach.py` | tách câu, gom câu thành mục |
+| `quet.py` | chạy trong container: liệt kê tệp, lấy chữ, tả bảng |
+| `kinh_nghiem.py`, `kinh_nghiem.json` | lưu ý của từng đơn vị |
+| `suy_luan.py` | `GIAI_BUOC`, `PHAN_TICH`, mức suy luận |
+| `thuc_thi.py` | vòng gọi công cụ trong một bước |
+
+Dùng lại `llm.py` (thử lại, đổi model), `tools.py`, `documents.py`, `screen.py`, `verify.py`, `trajectory.py`. Mọi request của cả bốn đơn vị phải có trong `trajectory.json`.
+
+## 11. Thứ tự làm
+
+1. **Memory**, phần dữ liệu của bài. *Đã có code, thử riêng trên tài liệu của 6 bài mẫu, chưa nối vào agent.* Còn yếu ở bài có memory lớn: gói đôi khi thiếu.
+2. **Plan**, chỉ sinh plan và đọc tay. *Đã có code phần soạn và kiểm, chưa có phần xét lại plan.* Sau đó tới **suy luận**. *Đã có code, chưa nối vào agent.*
+3. **Thực thi** cho bài tệp, rồi bài web. *Đã có code cho bài tệp, chạy được trong container thật, chưa nối vào agent.*
+4. **Bài màn hình.**
+5. **Lưu ý kinh nghiệm**, lấy từ log của các bước trên và log batch cũ của đội. *Đã có chỗ chứa, chưa có lưu ý nào.*
+6. **So với `main`**: 6 bài mẫu, mỗi bài 3 lượt, so điểm, độ ổn định, thời gian, token.
+
+Bài chỉ được nộp trong ngày 31/12/2026. Nếu tới tối 30/12 bản này chưa hơn `main` thì đội nộp bản `main`.
+
+## 12. Rủi ro
+
+| Rủi ro | Cách giảm |
+|---|---|
+| Memory bóc tách sai thì mọi bước đều sai | code ghép nguyên văn, báo câu bị sót |
+| Gói dữ liệu thiếu | memory nhỏ thì đưa hết; lớn thì kèm danh sách mục chưa đưa vào để xin thêm |
+| `v-swift` lên plan kém vì không suy luận | code kiểm và sửa plan (mục 4.2) |
+| Chọn mức suy luận quá thấp | code không cho bước `tinh` dùng `tat`; tự tăng một mức khi không đạt tiêu chí |
+| Kết quả sai mà trông bình thường | tiêu chí xong cụ thể, đối chiếu trước bước ghi |
+| `v-pro` chậm hoặc bị 429 | ít request; lỗi thì dùng `v-swift` bật suy luận |
+| Kinh nghiệm chỉ đúng với bài public, làm hại bài lạ | duyệt và thử theo quy trình ở mục 6.5 |
+| Bài đơn giản bị chậm thêm | plan 1–2 bước, bước cơ học đi thẳng tới thực thi |
+| Bài màn hình cần nhiều lượt | giới hạn riêng, làm sau cùng |
