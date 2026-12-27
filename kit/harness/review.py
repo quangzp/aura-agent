@@ -31,6 +31,7 @@ LAST_SCREEN_SEC = 360.0
 LAST_TEXT_SEC = 420.0
 MAX_PLAN_CHARS = 12000
 MAX_INSTRUCTION_CHARS = 6000
+MAX_DOC_CHARS = 9000
 REVIEW_MAX_TOKENS = 700
 
 GATE_MSG = (
@@ -39,21 +40,25 @@ GATE_MSG = (
     "kế hoạch sẽ được duyệt một lần, rồi mới thao tác. Chỉ nhắc một lần."
 )
 
-REVIEW_PROMPT = """Bạn là người duyệt kế hoạch. Người làm đã đọc đề, quy chế và dữ liệu, rồi tính bằng script ra kế hoạch dưới đây. Bạn KHÔNG chạy được code.
+REVIEW_PROMPT = """Bạn là người duyệt kế hoạch. Người làm đã đọc đề, quy chế và dữ liệu, rồi tính bằng script ra kế hoạch dưới đây. Bạn KHÔNG chạy được code và KHÔNG thấy phần mềm.
 
-Chỉ kiểm bốn việc:
-1. Cách hiểu đề: phạm vi (đối tượng, phòng ban, trạng thái, khoảng thời gian), và điểm mơ hồ đã chọn có căn cứ đúng câu chữ của đề hoặc quy chế không.
-2. Có sót hay thừa mục nào so với phạm vi đó không (so với `thong_ke` và danh sách mục).
-3. Điều kiện loại trừ, thứ tự ưu tiên mã lý do, mã lý do có đúng tên quy chế hoặc đề nêu không.
-4. Quyết định từng mục có khớp với điều khoản đã ghi trong sổ không.
+Chỉ kiểm bốn việc, chỉ dựa vào câu chữ của đề, quy chế và sổ ghi chú dưới đây:
+1. Cách hiểu đề: phạm vi (đối tượng, phòng ban, trạng thái, khoảng thời gian) và cách hiểu đã chọn cho chỗ mơ hồ có trái câu chữ của đề hoặc quy chế không.
+2. Có sót hay thừa mục nào so với phạm vi đó không.
+3. Mã lý do có đúng tên trong quy chế hoặc đề, và đúng thứ tự ưu tiên không.
+4. Quyết định từng mục có trái một điều khoản cụ thể không. Mục còn để ngỏ (chưa quyết) thì nêu điều khoản giúp quyết.
 
-KHÔNG tự tính lại ngày hay tiền. Nếu nghi số sai, ghi KIỂM LẠI kèm điều khoản để người làm chạy lại script.
-Trả lời bằng tiếng Việt, tối đa 10 dòng, không giải thích dài:
-- Không có lỗi: đúng một dòng `OK`.
-- Có lỗi: mỗi dòng `SAI <mã mục hoặc CHUNG>: <điều nào, vì sao>` hoặc `KIỂM LẠI <mã mục>: <điều khoản cần đối chiếu>`.
+Chỉ ghi SAI khi chỉ ra được câu chữ cụ thể bị trái. KHÔNG dùng hiểu biết bên ngoài (địa lý, giá thị trường, tên thật…): dữ liệu trên phần mềm là đúng.
+KHÔNG tự tính lại ngày hay tiền; nghi số sai thì ghi KIỂM LẠI kèm điều khoản. Không nhận xét về sổ ghi chú hay cách trình bày.
+Trả lời bằng tiếng Việt, tối đa 8 dòng:
+- Không có lỗi chắc chắn: đúng một dòng `OK`.
+- Có lỗi: mỗi dòng `SAI <mã mục hoặc CHUNG>: <trích điều khoản> -> <vì sao trái>` hoặc `KIỂM LẠI <mã mục>: <điều khoản cần đối chiếu>`.
 
 ## Đề bài
 {instruction}
+
+## Quy chế, tài liệu người làm đã đọc
+{docs}
 
 ## Sổ ghi chú của người làm
 {notes}
@@ -95,6 +100,20 @@ def is_first_write(name: str, raw_args: str) -> bool:
     return False
 
 
+def doc_text(docs: dict[tuple[str, int], str]) -> str:
+    """Chữ các tài liệu đã đọc, quy chế/chính sách trước, cắt theo trần."""
+    rank = lambda k: (0 if any(w in k[0].lower() for w in ("quy_che", "quy_dinh", "chinh_sach", "policy")) else 1, k)
+    parts, size = [], 0
+    for path, page in sorted(docs, key=rank):
+        chunk = f"[{path} trang {page}]\n{docs[(path, page)].strip()}"
+        if size + len(chunk) > MAX_DOC_CHARS:
+            parts.append(chunk[: max(0, MAX_DOC_CHARS - size)])
+            break
+        parts.append(chunk)
+        size += len(chunk)
+    return "\n\n".join(parts) or "(không có; tài liệu có thể nằm trên phần mềm)"
+
+
 async def read_plan(environment: BaseEnvironment, deadline: float) -> str | None:
     rem = deadline - time.monotonic()
     if rem <= 1:
@@ -119,11 +138,13 @@ async def review_plan(
     instruction: str,
     notes: list[str],
     plan: str,
+    docs: dict[tuple[str, int], str] | None = None,
 ) -> str | None:
     """Câu trả lời của người duyệt đã bọc sẵn để nối vào kết quả công cụ; None nếu lỗi hay quá giờ."""
     prompt = REVIEW_PROMPT.format(
         instruction=instruction[:MAX_INSTRUCTION_CHARS],
         notes="\n".join("- " + n for n in notes) or "(trống)",
+        docs=doc_text(docs or {}),
         path=PLAN_PATH,
         plan=plan,
     )

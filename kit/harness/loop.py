@@ -323,7 +323,7 @@ async def run_loop(
                         plan_reviewed = True
                         verdict = await review.review_plan(
                             client, model=strong_model or model, pool=pool, trajectory=trajectory, deadline=deadline,
-                            instruction=instruction, notes=notes, plan=plan,
+                            instruction=instruction, notes=notes, plan=plan, docs=doc_cache,
                         )
                         if verdict:
                             if isinstance(output, list):
