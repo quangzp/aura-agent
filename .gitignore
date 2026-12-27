@@ -2,3 +2,15 @@ kit/.venv
 kit/.env.team
 kit/*.zip
 do-dac/xem/
+# Key và thông tin bí mật
+api-keys.json
+.env
+.env.team
+# Kết quả chạy và bộ kit gốc tải về
+kit/jobs/
+vnptai-track2-kit-*.zip
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
