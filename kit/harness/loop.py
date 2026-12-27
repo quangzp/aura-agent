@@ -17,6 +17,7 @@ from .errors import ErrorTracker
 from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_completion
 from .prompts import INTERIM_OUTPUT, MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
 from .screen import ScreenState, screen_tool
+from . import review
 from .skills import prepare
 from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool, is_progress
 from .trajectory import TrajectoryLogger
@@ -147,6 +148,7 @@ async def run_loop(
     ]
     last_prompt = consecutive_no_tools = verify_blocks = 0
     wrap_up_sent = note_reminded = interim_sent = False
+    plan_reviewed = plan_gated = False
     screen_output = has_screen and bool(_OUTPUT_PATH_RE.findall(instruction or ""))
     output_only_steps = 0
     doc_cache: dict[tuple[str, int], str] = {}
@@ -169,6 +171,7 @@ async def run_loop(
         )
         base_system += skills
         messages[0]["content"] = base_system
+        review_on = review.applies(base_system, strong_model)
         for step in range(1, MAX_MODEL_CALLS + 1):
             elapsed = time.monotonic() - started
             used = trajectory.total_input_tokens + trajectory.total_output_tokens
@@ -284,6 +287,16 @@ async def run_loop(
                     done = False
                 elif output_only and name not in OUTPUT_TOOLS:
                     output, done = f"Error ({name}): tạm khóa cho tới khi ghi xong tệp kết quả.", False
+                elif (
+                    review_on
+                    and not plan_reviewed
+                    and not plan_gated
+                    and review.is_first_write(name, raw_args)
+                    and not review.too_late(time.monotonic() - started, has_screen)
+                ):
+                    # Lần ghi đầu tiên mà chưa có kế hoạch được duyệt: chặn một lần, không tốn token.
+                    plan_gated = True
+                    output, done = review.GATE_MSG, False
                 else:
                     prev_notes = list(notes)
                     output, done = await execute_tool(
@@ -300,6 +313,23 @@ async def run_loop(
                         screen_state=screen_state,
                         pool=pool,
                     )
+                    if (
+                        review_on
+                        and not plan_reviewed
+                        and (review.touches_plan(name, raw_args) or (plan_gated and name == "shell"))
+                        and not review.too_late(time.monotonic() - started, has_screen)
+                        and (plan := await review.read_plan(environment, deadline))
+                    ):
+                        plan_reviewed = True
+                        verdict = await review.review_plan(
+                            client, model=strong_model or model, pool=pool, trajectory=trajectory, deadline=deadline,
+                            instruction=instruction, notes=notes, plan=plan,
+                        )
+                        if verdict:
+                            if isinstance(output, list):
+                                output = [*output, {"type": "text", "text": verdict}]
+                            else:
+                                output = f"{output}{verdict}"
                     if notes != prev_notes:
                         messages[0]["content"] = (
                             base_system + "\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes)
