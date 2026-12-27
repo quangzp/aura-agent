@@ -175,4 +175,5 @@ def main():
         print(f"[{len(tep)} tệp; chữ của từng tệp lưu trong {LUU}/]")
 
 
-main()
+if __name__ == "__main__":
+    main()

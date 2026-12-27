@@ -1,0 +1,429 @@
+"""Đơn vị thực thi: làm trọn một bước bằng công cụ trong container rồi báo cáo.
+
+Mỗi bước là một hội thoại mới, chỉ có gói dữ liệu của bước đó. Lời báo "xong" chỉ được nhận khi code đã kiểm
+tệp kết quả và model đã nhìn lại đúng nội dung cuối cùng của tệp.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from .. import verify
+from ..context import compact_history
+from ..errors import ErrorTracker
+from ..llm import create_completion
+from ..tools import _PYTHONPATH, TOOLS, execute_tool, truncate_text
+from .plan import to_tien
+from .suy_luan import in_buoc, ma_can
+
+if TYPE_CHECKING:
+    from harbor.environments.base import BaseEnvironment
+    from openai import AsyncOpenAI
+
+    from ..llm import ModelPool
+    from ..trajectory import TrajectoryLogger
+    from .memory import Goi, Memory
+    from .plan import Buoc, Plan
+    from .suy_luan import ChiDan
+
+TRAN_LUOT = 18
+# Còn chừng này lượt thì nhắc chốt kết quả.
+LUOT_CHOT = 4
+# Chừng này lượt mà mới chỉ đọc, chưa chạy script nào, thì nhắc bắt tay vào làm.
+LUOT_DOC = 3
+# Số lần cho model nhìn lại tệp kết quả; sửa xong thì được nhìn lại bản mới.
+TRAN_SOI = 3
+TRAN_CHU_TEP = 3_000
+RUT_GON_TOKEN = 24_000
+# Lời hệ thống và gói dữ liệu của bước: không bao giờ rút gọn.
+DAU_HOI_THOAI = 2
+TRAN_DOC_KEM = 18_000
+# Bảng tra "khóa = giá trị" trong tài liệu, code tách sẵn: model hay mất nhiều lượt viết sai phần tách này.
+TEP_BANG_TRA = "/tmp/bang_tra.json"
+TRANG_THAI = ("xong", "chua_xong", "bat_thuong")
+_CO_SAN = ("shell", "write_file", "view_image", "read_document")
+_LUC_CHOT = ("shell", "write_file", "bao_cao")
+
+
+def _ham(ten: str, mo_ta: str, tham_so: dict[str, Any], can: list[str]) -> dict[str, Any]:
+    return {"type": "function", "function": {"name": ten, "description": mo_ta, "parameters": {"type": "object", "properties": tham_so, "required": can}}}
+
+
+_CHUOI = {"type": "array", "items": {"type": "string"}}
+CONG_CU = [t for t in TOOLS if t["function"]["name"] in _CO_SAN]
+CONG_CU_NHO = [
+    _ham("nho_tim", "Tìm trong memory của bài theo từ khóa; trả về mã các mục khớp.", {"tu_khoa": {"type": "string"}}, ["tu_khoa"]),
+    _ham("nho_xem", "Mở nguyên văn một mục memory theo mã, ví dụ #Q03.", {"ma": {"type": "string"}}, ["ma"]),
+]
+BAO_CAO = _ham(
+    "bao_cao", "Báo cáo và kết thúc bước. Chỉ gọi khi việc của bước đã làm xong, hoặc chắc chắn không làm tiếp được.",
+    {
+        "trang_thai": {"type": "string", "enum": list(TRANG_THAI), "description": "xong: đủ và đúng. chua_xong: còn phần chưa làm được. bat_thuong: quy định hoặc dữ liệu mâu thuẫn, thiếu thứ bắt buộc nên không thể quyết."},
+        "ket_qua": {"type": "string", "description": "Kết quả ngắn gọn mà bước sau cần: số liệu, quyết định, đường dẫn tệp."},
+        "bang_chung": {**_CHUOI, "description": "Điều đã thấy trong đầu ra chứng tỏ kết quả đúng."},
+        "gia_dinh_sai": {**_CHUOI, "description": "Giả định của bước hóa ra không đúng."},
+        "phat_hien_moi": {**_CHUOI, "description": "Điều mới thấy có thể ảnh hưởng bước sau."},
+    },
+    ["trang_thai", "ket_qua"],
+)
+
+HE_THONG = f"""Bạn là người thực thi một bước trong công việc văn phòng, làm trong container Linux bằng công cụ được cấp. Chỉ làm đúng bước này.
+
+1. Tính toán, so ngày, lọc, sắp xếp và tạo tệp đều bằng script Python, không tính nhẩm. Script đọc bảng tra hay tệp dữ liệu thì in số mục đã đọc được và vài mục mẫu, thấy đúng rồi mới tính tiếp. Gộp nhiều việc vào một script để đỡ tốn lượt; script dài thì ghi ra tệp trong /tmp rồi chạy.
+2. Quy định và bảng nhỏ đã trích nguyên văn bên dưới, không cần mở lại từng tệp để đọc. Script tự mở tệp gốc để lấy số liệu; bảng tra đã tách sẵn thì lấy từ {TEP_BANG_TRA}, không chép tay vào script và không tự tách lại. Chữ lấy từ PDF hay có nhiều cột trên một dòng: dùng `re.findall`, đừng tách theo dòng.
+3. Quy định có nhiều điều kiện, ngoại lệ hay thứ tự ưu tiên thì viết đủ từng điều vào script.
+4. Có nhiều khả năng mà chưa biết cái nào đúng (bảng mã, định dạng ngày, cách hiểu một cột) thì thử riêng từng khả năng trên cả tệp, in kết quả ra so rồi mới chọn. Không trộn các khả năng với nhau.
+5. Script chạy không lỗi chưa phải là đúng: nhìn kết quả, đối chiếu với quy định, chữ phải đọc được thành lời.
+6. Không sửa tệp đầu vào. Chuỗi cố định đề cho sẵn thì dùng nguyên văn.
+7. Container không có mạng ngoài, đã có openpyxl, không có xxd (dùng `od`). `python3 /tmp/cong_cu/doc.py TỆP` xem nhanh xlsx, docx, csv. `read_document` chỉ cần cho PDF chưa tách được chữ.
+8. Xong thì gọi `bao_cao`."""
+
+_KHONG_CHI_DAN = "Không có chỉ dẫn riêng. Bạn tự áp quy định trong dữ liệu của bước."
+SOI = """Chưa kết thúc. Đây là nội dung tệp kết quả đang có trên đĩa:
+
+{tep}
+
+Xem như bạn đang kiểm bài của người khác: từng giá trị có đọc được và hợp lý không, đủ mục chưa, có đúng từng quy định và ngoại lệ không, đúng tên cột và định dạng không. Có chỗ sai thì tìm nguyên nhân rồi sửa. Đúng hết thì gọi `bao_cao` lại."""
+CHI_DOC = "\n[Mấy lượt vừa rồi chỉ đọc. Quy định và dữ liệu đã có đủ ở trên; lượt tới hãy viết và chạy script tạo kết quả, thiếu gì thì script in ra.]"
+CHOT = "Còn {n} lượt, lượt cuối chỉ để gọi `bao_cao`. Ghi kết quả ra tệp theo đúng định dạng; phần nào chưa làm được thì nói rõ khi báo cáo."
+NHAC_CONG_CU = "Hãy gọi công cụ để làm tiếp, hoặc gọi `bao_cao` nếu bước đã xong."
+BI_CAT = "Lượt vừa rồi bị cắt vì quá dài nên chưa thực hiện gì. Viết ngắn lại: chia script thành nhiều tệp nhỏ, đọc dữ liệu từ tệp gốc thay vì chép vào script."
+
+_XEM_TEP = r"""
+import csv, hashlib, json, os, sys
+ra = {}
+for p in json.loads(sys.argv[1]):
+    if not os.path.isfile(p):
+        ra[p] = None
+        continue
+    b = open(p, "rb").read()
+    so, chu = None, ""
+    try:
+        if p.lower().endswith(".xlsx"):
+            import openpyxl
+            wb = openpyxl.load_workbook(p)
+            for ws in wb:
+                chu += f"[sheet {ws.title}]\n" + "\n".join(f"{i}: " + " | ".join("" if v is None else str(v) for v in r) for i, r in enumerate(ws.iter_rows(values_only=True), 1)) + "\n"
+            if len(wb.worksheets) == 1:
+                so = max(0, sum(any(v is not None for v in r) for r in wb.worksheets[0].iter_rows(values_only=True)) - 1)
+        else:
+            chu = b.decode("utf-8-sig")
+            if p.lower().endswith(".json"):
+                d = json.loads(chu)
+                ds = [v for v in d.values() if isinstance(v, list)] if isinstance(d, dict) else []
+                so = len(d) if isinstance(d, list) else len(ds[0]) if len(ds) == 1 else None
+            elif p.lower().endswith(".csv"):
+                so = max(0, sum(any(r) for r in csv.reader(chu.splitlines())) - 1)
+    except Exception as e:
+        chu = chu or f"(không đọc được dạng chữ: {type(e).__name__})"
+    ra[p] = {"byte": len(b), "so": so, "ma": hashlib.sha1(b).hexdigest(), "chu": chu[:20000]}
+print(json.dumps(ra))
+"""
+
+# Liệt kê tệp trong /app và tách sẵn chữ của PDF, để model khỏi mất mỗi tệp một lượt.
+_LIET_KE = r"""
+import json, os, re, subprocess
+tep = sorted(os.path.join(d, f) for d, _, fs in os.walk("/app") if not d.startswith("/app/output") for f in fs)
+for p in tep[:40]:
+    them = ""
+    if p.lower().endswith(".pdf"):
+        ra = "/tmp/chu/" + os.path.relpath(p, "/app").replace("/", "_") + ".txt"
+        os.makedirs("/tmp/chu", exist_ok=True)
+        subprocess.run(["pdftotext", "-layout", p, ra], capture_output=True, timeout=10)
+        co = os.path.exists(ra) and len(open(ra, encoding="utf-8", errors="replace").read().split()) > 20
+        them = f"; chữ đã tách: {ra}" if co else "; bản scan, đọc bằng read_document"
+    elif p.lower().endswith((".csv", ".txt", ".json", ".md", ".tsv", ".xml", ".html")):
+        try:
+            open(p, "rb").read().decode("utf-8")
+        except UnicodeDecodeError:
+            them = "; KHÔNG phải UTF-8: mở dạng bytes, chữ hiện ở terminal hay trong phần dữ liệu không phải chữ thật"
+    print(f"- {p} ({os.path.getsize(p)} byte{them})")
+if len(tep) > 40:
+    print(f"(và {len(tep) - 40} tệp nữa)")
+
+def bang_tra(chu):
+    # Bảng là các dòng gồm toàn ô "khóa = giá trị" nằm dưới một dòng tiêu đề, có thể qua trang.
+    ra, ten = {}, ""
+    for dong in re.split(r"[\n\f]", chu):
+        o = [x for x in re.split(r"\s{2,}|\t", dong.strip()) if x]
+        cap = [re.fullmatch(r"([^=]{1,40}?) *= *([^=]{1,80})", x) for x in o]
+        if o and all(cap):
+            ra.setdefault(ten, []).extend(c.groups() for c in cap)
+        elif o:
+            ten = dong.strip()[:80]
+            if "=" in dong and ten not in ra:
+                ra[ten] = [None]  # dòng lẫn chữ với cặp: không chắc đủ nên bỏ bảng này
+    return {k: dict(v) for k, v in ra.items() if None not in v and len(v) >= 10 and len(dict(v)) == len(set(v))}
+
+bang = {}
+for p in tep + [os.path.join("/tmp/chu", f) for f in (sorted(os.listdir("/tmp/chu")) if os.path.isdir("/tmp/chu") else [])]:
+    if p.lower().endswith((".txt", ".md")):
+        bang.update(bang_tra(open(p, encoding="utf-8", errors="replace").read()))
+if bang:
+    json.dump(bang, open("/tmp/bang_tra.json", "w", encoding="utf-8"), ensure_ascii=False)
+    print("=====")
+    for k, v in bang.items():
+        print(f"- {k!r}: {len(v)} cặp, ví dụ " + ", ".join(f"{a!r}: {b!r}" for a, b in list(v.items())[:3]))
+"""
+# In mọi tệp chữ nhỏ, trừ tệp vừa đọc.
+_DOC_KEM = r"""
+import os, sys
+bo, tran = sys.argv[1], int(sys.argv[2])
+tep = sorted(os.path.join(d, f) for g in ("/app", "/tmp/chu") for d, _, fs in os.walk(g) if not d.startswith("/app/output") for f in fs if f.lower().endswith((".csv", ".txt", ".json", ".md", ".tsv")))
+for p in tep:
+    b = open(p, "rb").read()
+    try:
+        chu = b.decode("utf-8")
+    except UnicodeDecodeError:
+        chu = "(byte gốc, không phải UTF-8)\n" + "\n".join(repr(x) for x in b.split(b"\n")[:15])
+    if p == bo or len(chu) > tran:
+        continue
+    tran -= len(chu)
+    print(f"--- {p}\n{chu}")
+"""
+# Lệnh chỉ in một tệp ra: cat, od, head... hoặc doc.py.
+_MOT_TEP = re.compile(r"\s*(?:cat|head|tail|od|xxd|hexdump|python3 /tmp/cong_cu/doc\.py)\s[^;&<>]*?((?:/app|/tmp/chu)/[^\s'\"|;&<>]+)[^;&<>]*")
+
+
+@dataclass
+class BaoCao:
+    buoc: str
+    trang_thai: str
+    ket_qua: str = ""
+    bang_chung: list[str] = field(default_factory=list)
+    gia_dinh_sai: list[str] = field(default_factory=list)
+    phat_hien_moi: list[str] = field(default_factory=list)
+    # Do code điền, không phải lời của model.
+    loi_kiem: list[str] = field(default_factory=list)
+    luot: int = 0
+
+
+async def _xem_tep(environment: BaseEnvironment, tep: list[str], deadline: float) -> dict[str, Any] | None:
+    """Trạng thái từng tệp trong container; None nếu không kiểm được."""
+    if not tep:
+        return {}
+    lenh = f"{_PYTHONPATH}python3 - {shlex.quote(json.dumps(tep))} <<'__XEM_TEP__'\n{_XEM_TEP}\n__XEM_TEP__"
+    try:
+        r = await environment.exec(f"bash -c {shlex.quote(lenh)}", timeout_sec=max(1, min(30, int(deadline - time.monotonic()))))
+        kq = json.loads((r.stdout or "").strip().splitlines()[-1])
+        return kq if isinstance(kq, dict) else None
+    except Exception:
+        return None
+
+
+async def _liet_ke(environment: BaseEnvironment, deadline: float) -> tuple[str, str]:
+    """(danh sách tệp, mô tả các bảng tra đã tách); tách luôn chữ PDF ra /tmp/chu."""
+    try:
+        r = await environment.exec(f"bash -c {shlex.quote(f"python3 - <<'__LIET_KE__'\n{_LIET_KE}\n__LIET_KE__")}", timeout_sec=max(1, min(30, int(deadline - time.monotonic()))))
+        tep, _, bang = (r.stdout or "").partition("=====\n") if r.return_code == 0 else ("", "", "")
+        return tep.strip(), bang.strip()
+    except Exception:
+        return "", ""
+
+
+async def _doc_kem(environment: BaseEnvironment, bo: str, deadline: float) -> str:
+    try:
+        lenh = f"python3 - {shlex.quote(bo)} {TRAN_DOC_KEM} <<'__DOC_KEM__'\n{_DOC_KEM}\n__DOC_KEM__"
+        r = await environment.exec(f"bash -c {shlex.quote(lenh)}", timeout_sec=max(1, min(20, int(deadline - time.monotonic()))))
+        return (r.stdout or "").strip() if r.return_code == 0 else ""
+    except Exception:
+        return ""
+
+
+def _tep_vua_doc(ten: str, tho: str) -> str | None:
+    """Đường dẫn nếu lời gọi chỉ để in một tệp chữ ra xem."""
+    try:
+        args = json.loads(tho or "{}")
+    except ValueError:
+        return None
+    if not isinstance(args, dict):
+        return None
+    if ten in ("read_document", "read_file"):
+        return str(args.get("path") or "") or None
+    m = _MOT_TEP.fullmatch(str(args.get("command") or "")) if ten == "shell" else None
+    return m[1] if m else None
+
+
+def _loi_tep(buoc: Buoc, tep: dict[str, Any]) -> list[str]:
+    loi = [f"chưa có tệp {p}" for p in buoc.tep if tep.get(p) is None]
+    loi += [f"tệp {p} rỗng" for p in buoc.tep if tep.get(p) and not tep[p]["byte"]]
+    if buoc.so_muc is not None and len(buoc.tep) == 1 and (t := tep.get(buoc.tep[0])) and t["so"] is not None and t["so"] != buoc.so_muc:
+        loi.append(f"tệp {buoc.tep[0]} có {t['so']} mục, kế hoạch dự kiến {buoc.so_muc}")
+    return loi
+
+
+def _de_cua_buoc(de: str, mem: Memory, buoc: Buoc) -> str:
+    """Đề để verify.check đối chiếu, bỏ các tệp kết quả thuộc bước khác."""
+    for p in sorted(set(mem.dau_ra) - set(buoc.tep), key=len, reverse=True):
+        de = de.replace(p, "")
+    return de
+
+
+def _chuoi(v: Any) -> list[str]:
+    v = [v] if isinstance(v, str) else v if isinstance(v, list) else []
+    return [str(x).strip() for x in v if str(x).strip()]
+
+
+def _loi_nhac(plan: Plan, buoc: Buoc, goi: Goi, chi_dan: ChiDan | None, tep: str, bang: str) -> str:
+    theo_id = {b.id: b for b in plan.buoc}
+    truoc = [f"- {k}: {theo_id[k].muc_tieu}{f' (tệp: {', '.join(theo_id[k].tep)})' if theo_id[k].tep else ''}" for k in theo_id if k in to_tien(buoc, theo_id)]
+    phan = ["## Bước của bạn\n" + in_buoc(buoc)]
+    if truoc:
+        phan.append("## Các bước đã xong trước đó\n" + "\n".join(truoc))
+    phan.append("## Chỉ dẫn\n" + (chi_dan.chu() if chi_dan else _KHONG_CHI_DAN))
+    if tep:
+        phan.append(f"## Tệp có trong container\n{tep}")
+    if bang:
+        phan.append(f"## Bảng tra đã tách sẵn trong {TEP_BANG_TRA}\nCấu trúc {{tên bảng: {{khóa: giá trị}}}}, khóa và giá trị đều là chuỗi. Đã đủ mọi cặp trong tài liệu.\n{bang}")
+    phan.append(goi.chu)
+    return "\n\n".join(phan)
+
+
+async def lam_buoc(
+    mem: Memory, plan: Plan, buoc: Buoc, *, de: str, environment: BaseEnvironment, client: AsyncOpenAI, pool: ModelPool, model: str,
+    model_chon: str, trajectory: TrajectoryLogger, deadline: float, chi_dan: ChiDan | None = None, dau_vao: dict[str, Any] | None = None,
+    model_doc: str | None = None, tran_luot: int = TRAN_LUOT,
+) -> BaoCao:
+    """Làm trọn một bước và ghi kết quả vào memory.
+
+    `dau_vao` là `verify.snapshot` chụp lúc đầu bài, để biết tệp đầu vào có bị sửa không. `model_doc` chép chữ PDF scan.
+    """
+    bat_dau = time.monotonic()
+    goi = await mem.chon_goi(can_biet=buoc.can_biet, can_du_lieu=ma_can(mem, plan, buoc), client=client, pool=pool, model=model_chon, deadline=deadline, trajectory=trajectory)
+    cong_cu = [*CONG_CU, *(CONG_CU_NHO if goi.chua_dua else []), BAO_CAO]
+    co = {t["function"]["name"] for t in cong_cu}
+    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG}, {"role": "user", "content": _loi_nhac(plan, buoc, goi, chi_dan, *await _liet_ke(environment, deadline))}]
+    de_buoc = _de_cua_buoc(de, mem, buoc)
+    loi_lap = ErrorTracker()
+    doc_cache: dict[tuple[str, int], str] = {}
+    doc_counts: dict[str, int] = {}
+    da_soi: list[Any] = []
+    lap = nhac_loi = da_lam = da_doc_kem = False
+    truoc: Any = None
+    prompt = luot = 0
+
+    async def nhan(args: dict[str, Any]) -> tuple[str, BaoCao | None]:
+        """Kiểm lời báo cáo; trả lời lại model nếu chưa nhận."""
+        nonlocal nhac_loi
+        if args.get("trang_thai") not in TRANG_THAI or not str(args.get("ket_qua") or "").strip():
+            return f"Error (bao_cao): cần `trang_thai` ({' | '.join(TRANG_THAI)}) và `ket_qua`.", None
+        bc = BaoCao(buoc.id, args["trang_thai"], str(args["ket_qua"]).strip(), *(_chuoi(args.get(k)) for k in ("bang_chung", "gia_dinh_sai", "phat_hien_moi")), luot=luot)
+        if bc.trang_thai != "xong":
+            return "Đã nhận báo cáo.", bc
+        tep = await _xem_tep(environment, buoc.tep, deadline)
+        loi = _loi_tep(buoc, tep or {}) if tep is not None else []
+        loi += [x for x in await verify.check(environment, dau_vao, de_buoc, deadline) if not any(p in x for p in buoc.tep if tep and tep.get(p) is None)]
+        het = luot >= tran_luot
+        if loi and not nhac_loi and not het:
+            nhac_loi = True
+            return "Chưa kết thúc, kiểm tra tự động thấy:\n" + "\n".join(f"- {x}" for x in loi) + "\nSửa rồi gọi `bao_cao` lại. Nếu đúng ra phải như vậy thì gọi lại và nói lý do trong `ket_qua`.", None
+        ban = {p: t["ma"] for p, t in (tep or {}).items() if t}
+        if ban and ban not in da_soi and len(da_soi) < TRAN_SOI and not het:
+            da_soi.append(ban)
+            return SOI.format(tep="\n\n".join(f"--- {p}{f' ({tep[p]['so']} mục)' if tep[p]['so'] is not None else ''}\n{truncate_text(tep[p]['chu'], TRAN_CHU_TEP)}" for p in ban)), None
+        bc.loi_kiem = loi
+        # Thiếu tệp hoặc tệp rỗng thì chắc chắn chưa xong, dù model nói gì.
+        if tep is not None and any(not (tep.get(p) or {}).get("byte") for p in buoc.tep):
+            bc.trang_thai = "chua_xong"
+        return "Đã nhận báo cáo.", bc
+
+    async def mot_cong_cu(ten: str, tho: str) -> tuple[Any, BaoCao | None]:
+        nonlocal da_doc_kem
+        if ten in ("bao_cao", "nho_tim", "nho_xem") and ten in co:
+            try:
+                args = json.loads(tho or "{}")
+            except ValueError as exc:
+                return f"Error ({ten}): JSON tham số không hợp lệ: {exc}", None
+            if not isinstance(args, dict):
+                return f"Error ({ten}): tham số phải là JSON object.", None
+            if ten == "bao_cao":
+                return await nhan(args)
+            return (mem.tim(str(args.get("tu_khoa") or "")) if ten == "nho_tim" else mem.xem(str(args.get("ma") or "").strip())), None
+        if ten not in co and ten != "read_file":
+            return f"Error: không có công cụ {ten!r}; chỉ dùng {', '.join(sorted(co))}.", None
+        # Model hay dùng read_document cho cả tệp chữ.
+        if ten == "read_document" and (m := re.search(r'"path"\s*:\s*"([^"]+\.(?:csv|txt|md|json|xlsx|docx))"', tho)):
+            ten, tho = "read_file", json.dumps({"path": m[1]})
+        ra, _ = await execute_tool(ten, tho, environment, deadline, client=client, model=model_doc or model_chon, trajectory=trajectory, doc_cache=doc_cache, doc_counts=doc_counts, pool=pool)
+        if isinstance(ra, list):  # bỏ câu nhắc dùng `note`, đơn vị này không có sổ ghi chú
+            ra = [{**x, "text": x["text"].split("\n")[0]} if x.get("type") == "text" else x for x in ra]
+        # Model này mở mỗi tệp một lượt dù đã có nội dung, nên lần đầu đưa luôn mọi tệp chữ nhỏ.
+        elif not da_doc_kem and (p := _tep_vua_doc(ten, tho)):
+            da_doc_kem = True
+            if kem := await _doc_kem(environment, p, deadline):
+                ra += f"\n[Kèm luôn các tệp chữ còn lại, không cần mở lại]\n{kem}\n[Đã đủ các tệp chữ. Lượt tới viết script.]"
+        return ra, None
+
+    while luot < tran_luot and deadline - time.monotonic() > 5:
+        luot += 1
+        duoc = co if luot <= tran_luot - LUOT_CHOT else _LUC_CHOT if luot < tran_luot else ("bao_cao",)
+        if luot == tran_luot - LUOT_CHOT + 1:
+            nhac = CHOT.format(n=LUOT_CHOT)
+            if tin[-1]["role"] == "user":
+                tin[-1]["content"] += f"\n\n{nhac}"
+            else:
+                tin.append({"role": "user", "content": nhac})
+        if prompt > RUT_GON_TOKEN:
+            duoi = tin[DAU_HOI_THOAI:]
+            compact_history(duoi, keep_recent_tools=6, keep_images=True)
+            tin[DAU_HOI_THOAI:] = duoi
+        try:
+            res, dung = await create_completion(client, model=model, messages=tin, tools=[t for t in cong_cu if t["function"]["name"] in duoc], deadline=deadline, temperature=0.7 if lap else 0.1, pool=pool)
+        except Exception as exc:
+            return await _ket_thuc(mem, buoc, BaoCao(buoc.id, "chua_xong", f"không gọi được model: {type(exc).__name__}", luot=luot), environment, deadline)
+        prompt = getattr(getattr(res, "usage", None), "prompt_tokens", 0) or 0
+        chon = res.choices[0]
+        cat = chon.finish_reason == "length"
+        goi_ham = [] if cat else [(c.id, c.function.name, c.function.arguments or "") for c in chon.message.tool_calls or []]
+        trajectory.record_response(step=luot, model=dung, response=res, tool_calls=[{"id": i, "name": t, "arguments": a} for i, t, a in goi_ham], elapsed_sec=time.monotonic() - bat_dau)
+        if not goi_ham:
+            tin += [{"role": "assistant", "content": (chon.message.content or "")[:1500]}, {"role": "user", "content": BI_CAT if cat else NHAC_CONG_CU}]
+            continue
+        tin.append({"role": "assistant", "content": chon.message.content, "tool_calls": [{"id": i, "type": "function", "function": {"name": t, "arguments": _json_hop_le(a)}} for i, t, a in goi_ham]})
+        ra_het: list[Any] = []
+        bao_cao: BaoCao | None = None
+        for i, ten, tho in goi_ham:
+            ra, bc = await mot_cong_cu(ten, tho)
+            bao_cao = bao_cao or bc
+            ra_het.append(ra)
+            tin.append({"role": "tool", "tool_call_id": i, "content": ra})
+        ghi = [" ".join(x["text"] for x in r if x.get("type") == "text") if isinstance(r, list) else r for r in ra_het]
+        if bao_cao is None:
+            nay = ([(t, a) for _, t, a in goi_ham], ghi)
+            lap = nay == truoc
+            truoc = nay
+            them = "\n[Bạn vừa lặp lại y hệt lệnh trước và nhận cùng kết quả. Hãy đổi cách làm.]" if lap else loi_lap.add([(a, r) for (_, _, a), r in zip(goi_ham, ra_het)])
+            da_lam = da_lam or any(t == "write_file" or (t == "shell" and "python" in a and "doc.py" not in a) for _, t, a in goi_ham)
+            if not them and not da_lam and buoc.loai != "doc" and buoc.tep and luot == LUOT_DOC:
+                them = CHI_DOC
+            if them and isinstance(tin[-1]["content"], str):
+                tin[-1]["content"] += them
+                ghi[-1] += them
+        trajectory.record_tool_results([{"tool_call_id": i, "name": t, "output": r} for (i, t, _), r in zip(goi_ham, ghi)], elapsed_sec=time.monotonic() - bat_dau)
+        if bao_cao is not None:
+            return await _ket_thuc(mem, buoc, bao_cao, environment, deadline)
+    return await _ket_thuc(mem, buoc, BaoCao(buoc.id, "chua_xong", "hết lượt hoặc hết giờ trước khi báo cáo", luot=luot), environment, deadline)
+
+
+def _json_hop_le(tho: str) -> str:
+    """Tham số hỏng mà gửi lại nguyên văn thì cổng từ chối cả hội thoại."""
+    try:
+        return tho if isinstance(json.loads(tho or ""), dict) else "{}"
+    except ValueError:
+        return "{}"
+
+
+async def _ket_thuc(mem: Memory, buoc: Buoc, bc: BaoCao, environment: BaseEnvironment, deadline: float) -> BaoCao:
+    """Ghi kết quả vào memory cho bước sau; kiểm tệp nếu bước dừng mà chưa kiểm."""
+    if bc.trang_thai == "chua_xong" and not bc.loi_kiem and (tep := await _xem_tep(environment, buoc.tep, deadline)) is not None:
+        bc.loi_kiem = _loi_tep(buoc, tep)
+    dong = [f"[{bc.trang_thai}] {bc.ket_qua}"]
+    if buoc.tep:
+        dong.append(f"Tệp: {', '.join(buoc.tep)}")
+    dong += [f"{ten}: {'; '.join(ds)}" for ten, ds in (("Code kiểm thấy", bc.loi_kiem), ("Giả định sai", bc.gia_dinh_sai), ("Phát hiện mới", bc.phat_hien_moi)) if ds]
+    mem.them_ket_qua(buoc.id, f"Kết quả {buoc.id}: {buoc.muc_tieu[:80]}", "\n".join(dong))
+    return bc

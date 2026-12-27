@@ -1,0 +1,184 @@
+"""Đơn vị thực thi: vòng công cụ, kiểm báo cáo, soi tệp, giới hạn lượt. Không gọi gateway, không cần Docker."""
+import asyncio, json, sys, time
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
+sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8")
+
+from harness.bon_don_vi import memory as mm, thuc_thi as tt
+from harness.bon_don_vi.plan import Buoc, Plan
+from harness.llm import ModelPool
+
+RA = "/app/output/answer.json"
+
+
+class Env:
+    """Tệp nằm trong dict; lệnh shell `ghi X` ghi X vào tệp kết quả."""
+
+    def __init__(self):
+        self.tep, self.lenh = {}, []
+
+    async def upload_file(self, a, b):
+        self.gui = {b: Path(a).read_text(encoding="utf-8")}
+
+    async def exec(self, lenh, **kw):
+        self.lenh.append(lenh)
+        if "__XEM_TEP__" in lenh:
+            kq = {p: None for p in (RA, "/tmp/a.json")} | {p: {"byte": len(c), "so": len(json.loads(c)), "ma": c, "chu": c} for p, c in self.tep.items()}
+            return NS(return_code=0, stdout=json.dumps(kq), stderr="")
+        if "__DOC_KEM__" in lenh:
+            return NS(return_code=0, stdout="--- /app/b.txt\nQUY ĐỊNH B", stderr="")
+        if "__VERIFY_EOF__" in lenh:
+            return NS(return_code=1, stdout="", stderr="")
+        if "ghi " in lenh:
+            self.tep[RA] = lenh.split("ghi ")[1].split("'")[0].strip()
+        return NS(return_code=0, stdout="chạy xong", stderr="")
+
+
+class Gia:
+    def __init__(self, *tra):
+        self.tra, self.kw = list(tra), []
+        self.chat = NS(completions=NS(create=self._create))
+
+    async def _create(self, **kw):
+        self.kw.append(json.loads(json.dumps(kw["messages"])) and {**kw, "messages": json.loads(json.dumps(kw["messages"]))})
+        x = self.tra.pop(0)
+        cat = x == "bị cắt"
+        goi = [NS(id=f"c{len(self.kw)}_{i}", function=NS(name=t, arguments=a if isinstance(a, str) else json.dumps(a))) for i, (t, a) in enumerate(x)] if isinstance(x, list) else None
+        return NS(id="r", usage=NS(prompt_tokens=10, completion_tokens=1), choices=[NS(finish_reason="length" if cat else "stop", message=NS(content=None if goi else x, tool_calls=goi))])
+
+
+class Log:
+    def __init__(self):
+        self.goi, self.kq = [], []
+
+    def record_response(self, **kw):
+        self.goi.append(kw)
+
+    def record_tool_results(self, r, elapsed_sec):
+        self.kq += [x["output"] for x in r]
+
+
+def sh(x):
+    return [("shell", {"command": x})]
+
+
+def bao(tt_="xong", **kw):
+    return [("bao_cao", {"trang_thai": tt_, "ket_qua": "đã ghi", **kw})]
+
+
+def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, **kw):
+    mem = mm.Memory()
+    n = mem.them_nguon("quy_che.pdf", "pdf")
+    mem.them_muc("quy_dinh", n.ma, "điều kiện duyệt", "QUY ĐỊNH DUYỆT")
+    if lon:
+        mem.them_muc("du_lieu", n.ma, "bảng lương", "An " * 5000)
+    mem.dau_ra = [RA]
+    b = [Buoc("B1", "Đọc danh sách", "tinh", tep=["/tmp/a.json"]), Buoc("B2", "Xét đơn", "tinh", ["B1"], can_du_lieu=["#Q01"], tep=list(tep), so_muc=so_muc)]
+    mem.them_ket_qua("B1", "danh sách", "KẾT QUẢ B1")
+    gia, log, env = Gia(*tra), Log(), env or Env()
+    bc = asyncio.run(tt.lam_buoc(mem, Plan(b), b[1], de=f"Ghi {RA}", environment=env, client=gia, pool=ModelPool(["x/v-swift"]), model="x/v-swift", model_chon="x/v-flash", trajectory=log, deadline=time.monotonic() + 20, **kw))
+    return bc, gia, log, mem
+
+
+def test_xong_phai_soi():
+    bc, gia, log, mem = lam(sh("ghi [1,2]"), bao(), bao(phat_hien_moi=["có khách mới"]), so_muc=2)
+    assert bc.trang_thai == "xong" and bc.luot == 3 and bc.loi_kiem == [] and "[1,2]" in log.kq[1] and "Chưa kết thúc" in log.kq[1]
+    n = gia.kw[0]["messages"][1]["content"]
+    assert "Xét đơn" in n and "QUY ĐỊNH DUYỆT" in n and "KẾT QUẢ B1" in n and "Đọc danh sách" in n and "tự áp quy định" in n
+    assert "{" not in tt.HE_THONG and tt.TEP_BANG_TRA in tt.HE_THONG
+    k = [m for m in mem.muc.values() if m.nguon == "B2"]
+    assert len(k) == 1 and "có khách mới" in k[0].nguyen_van and RA in k[0].nguyen_van
+
+
+def test_bang_tra():
+    # Lấy đúng hàm nằm trong script gửi vào container.
+    ma = tt._LIET_KE[tt._LIET_KE.index("def bang_tra") : tt._LIET_KE.index("bang = {}")]
+    ns = {"re": __import__("re")}
+    exec(ma, ns)
+    f = ns["bang_tra"]
+    cot = lambda a, b: "\n".join(f" 0{i} = {a}{i}     4{i} d9 = {b}{i}" for i in range(6))
+    kq = f("Bảng A\n" + cot("Á", "À") + "\n\fBảng B\n" + cot("X", "Y").replace("\n", "\n\f", 1))
+    assert list(kq) == ["Bảng A", "Bảng B"] and all(len(v) == 12 for v in kq.values()) and kq["Bảng A"]["45 d9"] == "À5"
+    # Khóa trùng khác giá trị, hoặc quá ít cặp: không nhận.
+    assert f("T\n" + "\n".join(f"A{i % 5} = {i}" for i in range(12))) == {} and f("T\nx = 1\ny = 2") == {}
+
+
+def test_sua_thi_soi_lai():
+    # Sau khi soi mà sửa tệp thì phải nhìn bản mới; không sửa thì nhận luôn.
+    bc, _, log, _ = lam(sh("ghi [1]"), bao(), sh("ghi [2]"), bao(), bao())
+    assert bc.trang_thai == "xong" and bc.luot == 5 and "[2]" in log.kq[3]
+
+
+def test_thieu_tep():
+    bc, _, log, mem = lam(bao(), bao())
+    assert "chưa có tệp" in log.kq[0] and bc.trang_thai == "chua_xong" and bc.loi_kiem and "chưa có tệp" in list(mem.muc.values())[-1].nguyen_van
+    # Lệch số mục: bắt xem lại một lần, model giữ ý thì nhận nhưng ghi lại chỗ lệch.
+    bc, _, log, _ = lam(sh("ghi [1]"), bao(), bao(), bao(), so_muc=3)
+    assert "có 1 mục, kế hoạch dự kiến 3" in log.kq[1] and bc.trang_thai == "xong" and bc.loi_kiem
+    # Bước không tạo tệp thì không có gì để soi.
+    assert lam(bao(), tep=())[0].luot == 1
+
+
+def test_bat_thuong_nhan_ngay():
+    bc, *_ = lam(bao("bat_thuong", gia_dinh_sai="kỳ báo cáo sai"))
+    assert bc.trang_thai == "bat_thuong" and bc.luot == 1 and bc.gia_dinh_sai == ["kỳ báo cáo sai"]
+
+
+def test_het_luot():
+    bc, gia, _, _ = lam(*[sh(f"lệnh {i}") for i in range(6)], tran_luot=6)
+    assert bc.trang_thai == "chua_xong" and bc.luot == 6 and bc.loi_kiem == [f"chưa có tệp {RA}"]
+    assert "chỉ đọc" in str(gia.kw[3]["messages"]) and "chỉ đọc" not in str(gia.kw[2]["messages"])
+    assert len(gia.kw[1]["tools"]) == 5 and {t["function"]["name"] for t in gia.kw[2]["tools"]} == {"shell", "write_file", "bao_cao"}
+    assert [t["function"]["name"] for t in gia.kw[5]["tools"]] == ["bao_cao"]
+    # Báo cáo ở đúng lượt cuối thì nhận luôn, không bắt soi nữa.
+    assert lam(*[sh(f"ghi [{i}]") for i in range(5)], bao(), tran_luot=6)[0].trang_thai == "xong"
+    assert "Còn 4 lượt" not in str(gia.kw[1]["messages"]) and "Còn 4 lượt" in str(gia.kw[2]["messages"])
+
+
+def test_tra_loi_hong():
+    bc, gia, log, _ = lam("nói suông", "bị cắt", [("bao_cao", "{hỏng")], [("bao_cao", {"trang_thai": "ok"})], [("finish", {})], sh("a"), sh("a"), sh("ghi [1]"), bao(), bao())
+    assert bc.trang_thai == "xong"
+    m = gia.kw
+    assert tt.NHAC_CONG_CU in str(m[1]["messages"][-1]) and "bị cắt" in str(m[2]["messages"][-1])
+    assert "không hợp lệ" in log.kq[0] and "cần `trang_thai`" in log.kq[1] and "không có công cụ" in log.kq[2]
+    assert "lặp lại y hệt" in log.kq[4] and m[7]["temperature"] == 0.7 and m[8]["temperature"] == 0.1
+    # Tham số hỏng không được gửi lại nguyên văn.
+    assert all(json.loads(c["function"]["arguments"]) is not None for x in m[-1]["messages"] for c in x.get("tool_calls") or [])
+
+
+def test_cong_cu_nho():
+    ten = lambda gia: {t["function"]["name"] for t in gia.kw[0]["tools"]}
+    assert "nho_tim" not in ten(lam(bao("chua_xong"))[1])
+    bc, gia, log, _ = lam([("nho_tim", {"tu_khoa": "bảng lương"}), ("nho_xem", {"ma": "Q01"})], bao("chua_xong"), lon=True)
+    assert "nho_tim" in ten(gia) and "#D01" in log.kq[0] and "QUY ĐỊNH DUYỆT" in log.kq[1]
+
+
+def test_doc_kem():
+    # Mở một tệp thì được kèm các tệp chữ còn lại, đúng một lần; lệnh xử lý thì không kèm.
+    _, _, log, _ = lam(sh("python3 /tmp/a.py"), sh("cat /app/a.txt"), sh("cat /app/c.txt"), bao("chua_xong"))
+    assert ["QUY ĐỊNH B" in x for x in log.kq] == [False, True, False, False]
+    f = lambda x: tt._tep_vua_doc("shell", json.dumps({"command": x}))
+    assert f("od -A x -t x1z /app/a.csv | head -20") == "/app/a.csv" and f("head -5 /tmp/chu/b.txt") == "/tmp/chu/b.txt"
+    assert f("cat > /app/output/a.csv <<E") is None and f("cat /app/a.txt; python3 x.py") is None and tt._tep_vua_doc("shell", "{hỏng") is None
+
+
+def test_kich_ban_xem_tep():
+    # Chạy thật đoạn script gửi vào container.
+    import subprocess, tempfile
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "a.csv").write_text("ma,ten\n1,An\n2,Bình\n", encoding="utf-8")
+        (Path(d) / "b.json").write_text('{"dong_loai": []}', encoding="utf-8")
+        p = [str(Path(d) / x) for x in ("a.csv", "b.json", "c.json")]
+        r = subprocess.run([sys.executable, "-X", "utf8", "-", json.dumps(p)], input=tt._XEM_TEP, capture_output=True, encoding="utf-8")
+        kq = json.loads(r.stdout)
+    assert kq[p[0]]["so"] == 2 and "Bình" in kq[p[0]]["chu"] and kq[p[1]]["so"] == 0 and kq[p[2]] is None
+
+
+if __name__ == "__main__":
+    for ten, ham in list(globals().items()):
+        if ten.startswith("test_"):
+            ham()
+            print("ok", ten)
