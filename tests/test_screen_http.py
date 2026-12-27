@@ -235,8 +235,7 @@ def test_hedged_request() -> None:
     assert asyncio.run(scenario([(0, "a")])) == ("a", 1, [])
     assert asyncio.run(scenario([(0, ValueError("e"))])) == ("e", 1, [])
     assert asyncio.run(scenario([(30, "a"), (0, "b")])) == ("b", 2, [0])
-    # Tối đa MAX_HEDGE_REQUESTS (2) lượt: lượt thứ ba không bao giờ được gửi.
-    assert asyncio.run(scenario([(0.2, "a"), (0.3, "b"), (0, "c")])) == ("a", 2, [1])
+    assert asyncio.run(scenario([(30, "a"), (30, "b"), (0, "c")])) == ("c", 3, [0, 1])
     assert asyncio.run(scenario([(0.08, "a"), (0, ValueError("e"))])) == ("a", 2, [])
     assert asyncio.run(scenario([(0.06, ValueError("e")), (0, ValueError("e"))])) == ("e", 2, [])
     print("PASS: hedged_request")
@@ -330,14 +329,34 @@ def test_loop_http() -> None:
 
         save = _resp([("2", "shell", json.dumps({"command": "echo 1 > /app/output/answer.json"}))])
         c = ToolsClient([shot("1", click), save, shot("3", click), _resp([("4", "finish", '{"summary": "x"}')])])
-        tl, old = trajectory.TrajectoryLogger(Path(tmp) / "late", "vnpt-agent", "0.1.0"), loop.WRAP_UP_AT_SEC
-        loop.WRAP_UP_AT_SEC = 0.0
+        # Bài màn hình có tệp kết quả chốt theo mốc riêng (sớm hơn bài thường).
+        tl, old = trajectory.TrajectoryLogger(Path(tmp) / "late", "vnpt-agent", "0.1.0"), loop.SCREEN_OUTPUT_WRAP_UP_AT_SEC
+        loop.SCREEN_OUTPUT_WRAP_UP_AT_SEC = 0.0
         try:
             asyncio.run(loop.run_loop(client=c, model="m", screen_model="f", instruction="http://gui.local:8000 ghi `/app/output/answer.json`", environment=FakeEnv(respond), context=ctx, trajectory=tl))
         finally:
-            loop.WRAP_UP_AT_SEC = old
+            loop.SCREEN_OUTPUT_WRAP_UP_AT_SEC = old
         assert ["screen" in s for s in seen] == [False, False, True, True], seen
         assert "tạm khóa" in tl.steps[0]["tool_results"][0]["output"]
+
+        # Qua mốc giữa chừng mà chưa có tệp: nhắc ghi tệp tạm một lần, không khóa công cụ.
+        seen.clear(); state["written"] = False
+        texts = []
+
+        class SeeClient(ToolsClient):
+            async def create(self, *, messages, **kw):
+                texts.append(json.dumps(messages, ensure_ascii=False))
+                return await super().create(messages=messages, **kw)
+
+        c = SeeClient([shot("1", click), shot("2", click)] + [_resp([(str(i), "finish", '{"summary": "x"}')]) for i in range(3, 9)])
+        tl, old = trajectory.TrajectoryLogger(Path(tmp) / "interim", "vnpt-agent", "0.1.0"), loop.SCREEN_OUTPUT_INTERIM_AT_SEC
+        loop.SCREEN_OUTPUT_INTERIM_AT_SEC = 0.0
+        try:
+            asyncio.run(loop.run_loop(client=c, model="m", screen_model="f", instruction="http://gui.local:8000 ghi `/app/output/answer.json`", environment=FakeEnv(respond), context=ctx, trajectory=tl))
+        finally:
+            loop.SCREEN_OUTPUT_INTERIM_AT_SEC = old
+        assert all("screen" in s for s in seen), seen
+        assert "Đã qua nửa thời gian" in texts[0] and sum(t.count("Đã qua nửa thời gian") for t in texts[-1:]) == 1
     print("PASS: loop_http")
 
 

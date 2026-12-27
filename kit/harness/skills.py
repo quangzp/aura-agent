@@ -45,6 +45,9 @@ def pick_skills(instruction: str, files: list[str], *, screen: bool) -> list[str
         names.append("anh")
     if len(files) >= MANY_FILES:
         names.append("nhieu_tep")
+    # Tắt được bằng HARNESS_QUY_CHE=0 để so A/B trên bộ nhỏ.
+    if os.environ.get("HARNESS_QUY_CHE") != "0" and re.search(r"quy (chế|định)|chính sách", instruction, re.I) and re.search(r"duyệt|từ chối|hoàn tiền|hạn mức|mã lý do", instruction, re.I):
+        names.append("quy_che")
     return names
 
 

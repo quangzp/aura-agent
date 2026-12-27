@@ -7,7 +7,7 @@
 - Gửi bằng `python3 /tmp/cong_cu/gui.py`, không tự viết `curl`: script tự gửi cookie, ô ẩn và đúng kiểu dữ liệu, mỗi lần một mục.
   - Biểu mẫu: `gui.py 'URL trang có biểu mẫu' --form 'ACTION' 'tên=giá trị' ...`; chỉ nêu ô cần điền hoặc đổi.
   - Báo "CHƯA XONG" là trang hỏi xác nhận, mục đó chưa đổi: kiểm tra rồi chạy `gui.py --tiep` ngay, trước khi gửi mục khác.
-  - API: `gui.py --api 'URL' 'tên=giá trị' 'danh_sách:=[...]'`.
+  - API: `gui.py --api 'URL' 'tên=giá trị' 'danh_sách:=[...]'`. Chỉ để GHI: đọc địa chỉ API (kể cả danh sách) thì dùng `trang.py 'URL'`, vì `gui.py` gửi POST.
   - Nội dung nhiều dòng: ghi ra tệp rồi viết `'tên=@/tmp/noi_dung.txt'`. Giữ nguyên dấu tiếng Việt, xuống dòng và nhãn như đề ghi.
 - Trước khi gửi, xem lại đúng mục và đúng giá trị. Mỗi biểu mẫu chỉ gửi một lần; gửi xong mở lại trang để thấy thay đổi. Chưa rõ đã được hay chưa thì xem lại trước, không gửi lại ngay. Đã gửi thử một mục thì script gửi các mục còn lại phải bỏ mục đó ra.
 - Chỉ đổi những mục đề yêu cầu.

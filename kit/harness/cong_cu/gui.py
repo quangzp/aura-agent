@@ -184,6 +184,10 @@ def main():
     truoc, that, gt = [], url, []
     tiep = lay_trang_tiep()
     if co["--api"]:
+        if not cap and co["--pt"] == "POST" and not co["--ep"]:
+            # Ở q0004 agent dùng --api để đọc danh sách, tức gửi POST rỗng lên máy chủ: đó là thao tác ghi thừa.
+            raise Chan("--api không có trường nào nên chưa gửi gì. gui.py chỉ để GHI; muốn ĐỌC địa chỉ API thì dùng "
+                       f"python3 /tmp/cong_cu/trang.py '{url}'. Nếu thật sự phải gửi POST không có thân, thêm --ep")
         than_goc = dict(cap)
         if len(than_goc) != len(cap):
             raise Chan("có trường bị nêu hai lần; danh sách thì viết 'tên:=[...]'")

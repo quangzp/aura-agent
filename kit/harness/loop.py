@@ -15,12 +15,12 @@ from .context import SHELL_DIR, compact_history, drop_old_images, drop_reopened_
 from .documents import save_expiring_images
 from .errors import ErrorTracker
 from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_completion
-from .prompts import MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
+from .prompts import INTERIM_OUTPUT, MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
 from .screen import ScreenState, screen_tool
 from .skills import prepare
 from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool, is_progress
 from .trajectory import TrajectoryLogger
-from .verify import check, format_problems, missing_outputs, snapshot
+from .verify import _OUTPUT_PATH_RE, check, format_problems, missing_outputs, snapshot
 
 if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
@@ -28,6 +28,10 @@ if TYPE_CHECKING:
 
 TASK_BUDGET_SEC = 585.0
 WRAP_UP_AT_SEC = 480.0
+# Bài màn hình có kèm tệp kết quả: ở b0003/q0004 nhiều lượt hết 600 s khi còn bấm qua lại giữa các trang,
+# để lại tệp rỗng. Nhắc ghi tệp tạm giữa chừng và chốt sớm hơn để kịp làm nốt và ghi tệp.
+SCREEN_OUTPUT_INTERIM_AT_SEC = 300.0
+SCREEN_OUTPUT_WRAP_UP_AT_SEC = 430.0
 STOP_NEW_CALLS_AT_SEC = 570.0
 # Chỉ để chặn vòng lặp vô tận: bình thường giới hạn giờ dừng bài trước khi tới mức này.
 MAX_MODEL_CALLS = 150
@@ -142,7 +146,8 @@ async def run_loop(
         {"role": "user", "content": instruction},
     ]
     last_prompt = consecutive_no_tools = verify_blocks = 0
-    wrap_up_sent = note_reminded = False
+    wrap_up_sent = note_reminded = interim_sent = False
+    screen_output = has_screen and bool(_OUTPUT_PATH_RE.findall(instruction or ""))
     output_only_steps = 0
     doc_cache: dict[tuple[str, int], str] = {}
     doc_counts: dict[str, int] = {}
@@ -167,9 +172,19 @@ async def run_loop(
         for step in range(1, MAX_MODEL_CALLS + 1):
             elapsed = time.monotonic() - started
             used = trajectory.total_input_tokens + trajectory.total_output_tokens
-            if elapsed >= STOP_NEW_CALLS_AT_SEC or used >= TOKEN_STOP:
+            if elapsed >= STOP_NEW_CALLS_AT_SEC:
                 break
-            if not wrap_up_sent and (elapsed >= WRAP_UP_AT_SEC or step >= MAX_MODEL_CALLS - 4 or used >= TOKEN_WRAP_UP):
+            # Chạm trần token: chỉ dừng khi đã có tệp kết quả hoặc đã cho đủ lượt chỉ để ghi tệp.
+            if used >= TOKEN_STOP and (
+                output_only_steps >= MAX_OUTPUT_ONLY_STEPS or not await missing_outputs(environment, instruction, deadline)
+            ):
+                break
+            if screen_output and not interim_sent and elapsed >= SCREEN_OUTPUT_INTERIM_AT_SEC:
+                interim_sent = True
+                if missing := await missing_outputs(environment, instruction, deadline):
+                    _add_user(messages, INTERIM_OUTPUT.format(paths=", ".join(missing)))
+            wrap_at = SCREEN_OUTPUT_WRAP_UP_AT_SEC if screen_output else WRAP_UP_AT_SEC
+            if not wrap_up_sent and (elapsed >= wrap_at or step >= MAX_MODEL_CALLS - 4 or used >= TOKEN_WRAP_UP or used >= TOKEN_STOP):
                 _add_user(messages, f"{WRAP_UP_PROMPT}{SCREEN_WRAP_UP}" if has_screen else WRAP_UP_PROMPT)
                 wrap_up_sent = True
             output_only = False

@@ -43,7 +43,15 @@ def test_pick():
     assert p("http://gui.local mở quy_che.pdf", ["/app/.gui_token"], screen=True) == []
     assert "nhieu_tep" in p("", [f"/app/x/{i}.txt" for i in range(skills.MANY_FILES)], screen=False)
     names = {f.stem for f in (KIT / "harness" / "ky_nang").glob("*.md")}
-    assert names == {"web", "bang_tinh", "pdf", "anh", "nhieu_tep"}
+    assert names == {"web", "bang_tinh", "pdf", "anh", "nhieu_tep", "quy_che"}
+    # Xét duyệt theo quy chế: thêm kỹ năng tính bằng script, cả bài màn hình; tắt được bằng HARNESS_QUY_CHE=0.
+    de = "Duyệt hoặc từ chối các đề nghị theo quy chế công tác phí"
+    assert p(de, [], screen=True) == ["quy_che"] and p("Đọc quy chế rồi tóm tắt", [], screen=False) == []
+    os.environ["HARNESS_QUY_CHE"] = "0"
+    try:
+        assert p(de, [], screen=True) == []
+    finally:
+        del os.environ["HARNESS_QUY_CHE"]
     print("PASS: pick")
 
 
@@ -574,6 +582,7 @@ def test_gui():
             ([trang, "--form", "/dn/nut"], "'viec=duyet'; 'viec=bo'"),
             ([goc + "/dn/DN-1", "tien"], "không hiểu tham số"),
             (["--api", goc + "/api/x", "ds:=[1"], "không phải JSON"),
+            (["--api", goc + "/api/tickets"], "muốn ĐỌC địa chỉ API thì dùng"),
         ):
             ma, ra = run("gui.py", *tham_so)
             assert ma == 1 and ra.startswith("CHƯA GỬI") and ly_do in ra, (tham_so, ra)
