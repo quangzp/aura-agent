@@ -72,7 +72,7 @@ LOI_NHAC = """Bạn là trợ lý lập kế hoạch. Bạn chỉ sắp xếp c�
 - Một bước ra một kết quả dùng được ngay. Người thực hiện tự lo mọi việc nhỏ bên trong (đọc, lọc, tính, ghi tệp): đừng liệt kê chúng thành bước.
 - `sua_phan_mem`: true nếu đề yêu cầu làm thay đổi phần mềm (gửi thư, duyệt, hủy, sửa, đóng yêu cầu); false nếu chỉ xem, tra cứu rồi ghi tệp.
 - Bài chỉ có tệp, hoặc `sua_phan_mem` là false: đúng MỘT bước `tinh`, tự lấy dữ liệu và tạo ra mọi tệp kết quả.
-- Bài phải sửa phần mềm (web, màn hình): `doc` lấy dữ liệu, `tinh` quyết định, `ghi` thao tác; mỗi loại một bước. Chỉ thêm bước khi phải thao tác xong mới có dữ liệu cho phần sau. Tối đa {max_buoc} bước.
+- Bài phải sửa phần mềm (web, màn hình): `tinh` quyết định, `ghi` thao tác; mỗi loại một bước. Chỉ khi map còn nguồn CHƯA ĐỌC mới có thêm bước `doc` ở đầu. Chỉ thêm bước khi phải thao tác xong mới có dữ liệu cho phần sau. Tối đa {max_buoc} bước.
 - Có ba loại bước:
   - `doc`: lấy dữ liệu từ nguồn ghi CHƯA ĐỌC trong map; ghi mã nguồn vào `nguon`. Lấy trọn những gì các bước sau cần, kể cả đối tượng được nhắc tới trong dữ liệu vừa đọc.
   - `tinh`: áp quy định vào dữ liệu để ra kết quả hoặc quyết định, rồi ghi luôn tệp kết quả trong cùng bước.
@@ -246,6 +246,9 @@ def chinh_plan(plan: Plan, mem: Memory) -> None:
                     setattr(y, k, list(dict.fromkeys(getattr(x, k) + getattr(y, k))))
             b.remove(x)
     b[:] = _gop_buoc(b, plan.sua_phan_mem)
+    for x in b:  # model hay bày thêm tệp nộp mà đề không đòi
+        if mem.dau_ra:
+            x.tep = [t for t in x.tep if not t.startswith("/app/output/") or any(t == d or t.startswith(d.rstrip("/") + "/") for d in mem.dau_ra)]
     if len(b) == 1 and not plan.sua_phan_mem:
         b[0].tep = list(dict.fromkeys(b[0].tep + mem.dau_ra))
         b[0].so_muc = b[0].so_muc if len(b[0].tep) == 1 else None

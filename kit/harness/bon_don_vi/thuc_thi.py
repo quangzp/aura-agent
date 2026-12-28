@@ -60,6 +60,7 @@ LUAT_WEB = {
     "ghi": "Bước này THAO TÁC trên phần mềm theo đúng quyết định của bước trước. Mỗi thao tác chỉ gửi một lần, gửi xong mở lại trang xem đã đổi chưa. Tệp kết quả ghi theo điều đã làm được thật.",
 }
 LUAT_TRA_CUU = "Bài này chỉ tra cứu: không gửi, sửa, duyệt gì trên phần mềm. Tự lấy dữ liệu bằng script, tính luôn và ghi tệp kết quả."
+DA_TAI = " Code đã tải sẵn dữ liệu của phần mềm thành tệp JSON, nêu trong phần dữ liệu của bước: script đọc thẳng các tệp đó, đừng mở lại từng trang."
 CHAN_GUI = "Error (shell): bước này không được gửi gì lên phần mềm. Ở đây chỉ đọc bằng trang.py. Đề bắt buộc phải gửi mà không có bước nào khác làm thì báo `bat_thuong`."
 _CAP = re.compile(r"[^=]{1,40}? *= *[^=]{1,80}")
 TRANG_THAI = ("xong", "chua_xong", "bat_thuong")
@@ -400,7 +401,7 @@ async def lam_buoc(
     goi = await mem.chon_goi(ca_bai=tron_bai, rut=rut, can_biet=buoc.can_biet, can_du_lieu=ma_can(mem, plan, buoc), client=client, pool=pool, model=model_chon, deadline=deadline, trajectory=trajectory)
     cong_cu = [*CONG_CU, *([lap_tinh.CONG_CU] if lap_truoc else []), *(CONG_CU_NHO if goi.chua_dua else []), BAO_CAO]
     co = {t["function"]["name"] for t in cong_cu}
-    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG + (lap_tinh.HUONG_DAN if lap_truoc else "") + theo_tep + huong_dan_web}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien, (LUAT_WEB[buoc.loai] if plan.sua_phan_mem else LUAT_TRA_CUU) if web else "", lam_lai, tron_bai)}]
+    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG + (lap_tinh.HUONG_DAN if lap_truoc else "") + theo_tep + huong_dan_web}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien, (LUAT_WEB[buoc.loai] if plan.sua_phan_mem else LUAT_TRA_CUU) + (DA_TAI if mem.da_tai else "") if web else "", lam_lai, tron_bai)}]
     de_buoc = _de_cua_buoc(de, mem, buoc)
     loi_lap = ErrorTracker()
     doc_cache: dict[tuple[str, int], str] = {}

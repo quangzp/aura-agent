@@ -5,10 +5,15 @@
 `tra_so` trả về {đường dẫn tệp: nội dung}, việc ghi tệp do code này làm.
 Dòng bắt đầu bằng "CHƯA ĐẠT" là lỗi phải sửa.
 """
+import collections
 import copy
+import datetime
 import glob
+import itertools
 import json
+import math
 import os
+import re
 import runpy
 import sys
 import traceback
@@ -16,6 +21,12 @@ import traceback
 import co_ban
 
 HONG = "CHƯA ĐẠT: "
+# Có sẵn trong module, để quên một dòng import không tốn cả lượt viết lại.
+CO_SAN = {
+    **{m.__name__: m for m in (collections, itertools, json, math, re)}, **{k: getattr(datetime, k) for k in ("date", "datetime", "timedelta")},
+    **{k: getattr(collections, k) for k in ("Counter", "defaultdict")}, **{k: getattr(itertools, k) for k in ("combinations", "permutations", "product")},
+    **{k: getattr(co_ban, k) for k in ("doi_ngay", "doi_tien", "lam_tron")},
+}
 
 
 def tap_cha(dl):
@@ -65,7 +76,7 @@ def ghi(ra, tep):
             loi.append(f"`tra_so` chưa trả về nội dung của {p}")
             continue
         x = ra[p]
-        print(f"{p}: {json.dumps(x, ensure_ascii=False, default=str)[:1500]}")
+        print(f"{p}: {json.dumps(x, ensure_ascii=False, default=str)[:6000]}")
         if p.lower().endswith((".csv", ".xlsx")):
             if not isinstance(x, list) or not x or not all(isinstance(d, dict) for d in x):
                 loi.append(f"nội dung của {p} phải là list dict, khóa là tên cột")
@@ -89,7 +100,7 @@ def in_so(so, dl):
 def main():
     dl = {os.path.basename(p)[:-5]: json.load(open(p, encoding="utf-8")) for p in sorted(glob.glob(os.path.join(sys.argv[2], "*.json")))}
     try:
-        m = runpy.run_path(sys.argv[1], run_name="quy_tac")
+        m = runpy.run_path(sys.argv[1], init_globals=CO_SAN, run_name="quy_tac")
         so = m["ghi_so"](copy.deepcopy(dl))
         khong_dung = m.get("KHONG_DUNG") or {}
         loi = kiem(so, dl, khong_dung)

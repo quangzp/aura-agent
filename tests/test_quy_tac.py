@@ -11,7 +11,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 import httpx, openai
 import ap_quy_tac as ap, thu_web as tw
-from harness.bon_don_vi import dieu_phoi as dp, memory as mm, quy_tac as q
+from harness.bon_don_vi import dieu_phoi as dp, memory as mm, quy_tac as q, thu_nguon as tn
 from harness.bon_don_vi.plan import Buoc, Plan
 from harness.llm import ModelPool
 
@@ -59,9 +59,9 @@ class May(http.server.BaseHTTPRequestHandler):
 
 may = http.server.ThreadingHTTPServer(("127.0.0.1", 0), May)
 threading.Thread(target=may.serve_forever, daemon=True).start()
-tap, thieu = tw.thu([f"http://127.0.0.1:{may.server_port}/a"], time.monotonic() + 20)
+tap, thieu, them = tw.thu([f"http://127.0.0.1:{may.server_port}/a"], time.monotonic() + 20)
 may.shutdown()
-assert not thieu, thieu
+assert not thieu and not them, thieu
 assert not any("logout" in x or "xoa" in x for x in May.da_goi), "không được mở trang thoát, xóa"
 assert set(tap) == {"a_don", "a_phieu", "a_don_xem_chi_tiet_1"}, set(tap)  # bảng phiếu lặp lại ở trang đơn bị bỏ
 assert len(tap["a_don"]["dong"]) == 6 and len(tap["a_don_xem_chi_tiet_1"]["dong"]) == 12
@@ -71,6 +71,8 @@ assert tap["a_don_xem_chi_tiet_1"]["dong"][0] == {"Mã đơn": "DH-1", "SKU": "A
 for x in tap.values():
     x["kieu"] = tw.doi_cot(x["dong"])
 assert d1["Phí"] == 1000 and d1["Ngày"] == "2026-03-11"
+assert "Đủ mọi mục" in tw.mo_ta(tap)["a_phieu"]
+tw.IN_HET = 0
 assert "-> tra sang a_don.Mã đơn" in tw.mo_ta(tap)["a_phieu"]
 
 # Đổi kiểu: chỉ khi cả cột chắc chắn.
@@ -165,7 +167,8 @@ def nho(*loai, so_ve=8):
     mem = mm.Memory()
     mem.them_nguon("đề bài", "đề")
     for i, x in enumerate(loai):
-        mem.them_nguon(f"http://m{i}.local", x, trang_thai="CHƯA ĐỌC")
+        mem.them_nguon(f"http://m{i}.local", x)
+    mem.da_tai = "phần mềm web" in loai
     n = mem.them_nguon("/app/files/a.pdf", "pdf")
     for i in range(so_ve):
         mem.them_muc("quy_dinh", n.ma, "quy định", f"Quy định số {i} nói rằng phải làm đúng như vậy.")
@@ -174,9 +177,12 @@ def nho(*loai, so_ve=8):
 
 
 B = Buoc("B1", "tính", "tinh", tep=[RA])
-assert q.hop(nho("phần mềm web"), Plan([B]), B)
-assert not q.hop(nho("phần mềm web"), Plan([B], sua_phan_mem=True), B)
-assert not q.hop(nho("phần mềm web", so_ve=2), Plan([B]), B) and not q.hop(nho(), Plan([B]), B) and not q.hop(nho("phần mềm web", "bảng"), Plan([B]), B)
+assert q.kieu(nho("phần mềm web"), Plan([B]), B) == "so"
+assert q.kieu(nho("phần mềm web"), Plan([B], sua_phan_mem=True), B) == q.kieu(nho("phần mềm web", "bảng"), Plan([B]), B) == "xet"
+assert q.kieu(nho("phần mềm web", so_ve=2), Plan([B]), B) is q.kieu(nho(), Plan([B]), B) is None
+do_dang = nho("phần mềm web")
+do_dang.thieu = ["mới tải 3/9 trang"]
+assert q.kieu(do_dang, Plan([B]), B) is None  # dữ liệu chưa đủ thì không áp quy tắc lên nó
 
 
 def dieu_phoi(ket_qua, manh="pro"):
@@ -209,6 +215,58 @@ assert [x[0] for x in dieu_phoi(None)[0]] == ["quy tắc", "thực thi"]  # khô
 assert [x[0] for x in dieu_phoi("x", manh=None)[0]] == ["thực thi"]
 
 
+# ---- bảng xét ----
+
+def xet(script, *them):
+    with tempfile.TemporaryDirectory() as d:
+        os.mkdir(f"{d}/dl")
+        for k, v in DL.items():
+            Path(f"{d}/dl/{k}.json").write_text(json.dumps(v), encoding="utf-8")
+        Path(f"{d}/x.py").write_text(script, encoding="utf-8")
+        r = subprocess.run([sys.executable, "-B", str(CC / "ap_bang_xet.py"), f"{d}/x.py", f"{d}/dl", f"{d}/a.json", *them], capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        return r.stdout + r.stderr, os.path.exists(f"{d}/a.json")
+
+
+XET = 'KHONG_DUNG = {"tong": "số tổng hợp"}\ndef lap_bang(dl):\n    don = {d["ma"]: d for d in dl["don"]}\n    return [{"phieu": p["so"], "ky": don[p["don"]]["ky"]} for p in dl["phieu"]]\ndef quyet(bang):\n    return {"q": len(bang)}\n'
+ra, co = xet(XET)
+assert co and ap.HONG not in ra and "P2" in ra, ra
+ra, co = xet(XET.replace('"tong"', '"khac"'))
+assert co and "XEM LẠI: tập `tong`" in ra  # nguồn bỏ quên thì vẫn có kết quả nhưng bị nhắc
+ra, co = xet(XET, "--chung-tu", "lich_ban.pdf")
+assert "XEM LẠI: chứng từ `lich_ban.pdf`" in ra
+assert "XEM LẠI" not in xet(XET + "DOC = {'bận': ('M-302', '16:30')}\n", "--chung-tu", "lich_ban.pdf|M-302")[0]
+assert "XEM LẠI: việc 1 (gui): `to` để trống" in xet(XET.replace('{"q": len(bang)}', '{"viec": [{"loai": "gui", "to": ""}]}'))[0]
+assert not xet(XET.replace("len(bang)", "len(dl)"))[1]  # chỉ được quyết từ bảng
+
+
+# Bị nhắc nguồn chưa dùng: chỉ khai lý do thì giữ kết quả; viết lại mà hỏng thì cũng giữ kết quả cũ.
+XET_TIN = f"```python\n{XET}```"
+
+
+class MoiTruongXet:
+    def __init__(self, ra):
+        self.ra = list(ra)
+
+    async def exec(self, lenh, timeout_sec=0):
+        return NS(return_code=0, stdout=self.ra.pop(0) if "ap_bang_xet.py" in lenh else "", stderr="")
+
+
+NHAC = "Kết quả:\na\nXEM LẠI: tập `x` (3 mục)"
+for tra_loi, ra, mong, so_ap in (
+    ('```python\nKHONG_DUNG = {"x": "không liên quan"}\n```', [NHAC, "Kết quả:\na"], "Kết quả:\na", 0),
+    (XET_TIN, [NHAC, "Kết quả:\nb"], "Kết quả:\nb", 0),
+    (XET_TIN, [NHAC, "CHƯA ĐẠT: script lỗi", NHAC], NHAC, 0),
+):
+    mt, pool = MoiTruongXet(ra), PoolGia([XET_TIN, tra_loi])
+    kq = asyncio.run(q.lam(nho("phần mềm web"), B, de="đề", environment=mt, client=None, pool=pool, model=["pro"], trajectory=LogGia(), deadline=time.monotonic() + 300, kieu="xet", viec_sau=True))
+    assert kq == mong and len(pool.goi) == 2 and not mt.ra, kq
+
+
+# Sửa một hàm thì phần viết lại nối vào sau module cũ.
+s = asyncio.run(q.viet([], client=None, pool=PoolGia(["```python\ndef quyet(bang):\n    return {'q': 9}\n```"]), model=["pro"], trajectory=LogGia(), deadline=time.monotonic() + 60, kieu="xet", cu=XET))
+assert xet(s)[1] and '"q": 9' in xet(s)[0]
+
+
 # ---- trọn vòng: tải, viết sai, được báo lỗi, viết lại ----
 
 class MoiTruong:
@@ -221,7 +279,7 @@ class MoiTruong:
     async def exec(self, lenh, timeout_sec=0):
         self.lenh.append(lenh)
         if "thu_web.py" in lenh:
-            return NS(return_code=0, stdout=json.dumps({"tap": {"don": {"so_muc": 2, "mo_ta": "Tập `don`: 2 mục"}}, "thieu": THIEU}), stderr="")
+            return NS(return_code=0, stdout=json.dumps({"tap": {"don": {"so_muc": 2, "mo_ta": "Tập `don`: 2 mục"}}, "tep": [], "thieu": THIEU}), stderr="")
         if "ap_quy_tac.py" in lenh and sum("__QUY_TAC__" in x for x in self.lenh) == 1:
             return NS(return_code=0, stdout="CHƯA ĐẠT: sổ rỗng", stderr="")
         return NS(return_code=0, stdout="Sổ: đủ", stderr="")
@@ -232,14 +290,25 @@ async def dat(*a):
 
 
 cu, q.verify.check = q.verify.check, dat
-for THIEU, mong in (([], "Sổ: đủ"), (["mới tải 3/9 trang"], None)):
+for THIEU in ([], ["mới tải 3/9 trang"]):
     mt, pool, log, mem = MoiTruong(), PoolGia([MODULE, MODULE]), LogGia(), nho("phần mềm web")
+    de = "Xem http://m0.local/a rồi ghi tệp"
+
+    async def tai():
+        kq = await tn.tai(mt, de, time.monotonic() + 100)
+        await tn.ghi(mem, kq, de=de, environment=mt, client=None, pool=None, model="m", trajectory=log, deadline=time.monotonic() + 100)
+
+    asyncio.run(tai())
+    assert (q.kieu(mem, Plan([B]), B) is None) == bool(THIEU)
     kq = asyncio.run(q.lam(mem, B, de="đề", environment=mt, client=None, pool=pool, model=["pro"], trajectory=log, deadline=time.monotonic() + 300))
-    assert kq == mong, kq
-    assert len(pool.goi) == (2 if mong else 0)
-    assert any(m.loai == "du_lieu" for m in mem.muc.values()) and "CHƯA ĐỌC" not in mem.map()  # thực thi vẫn dùng được phần đã tải
+    assert kq == "Sổ: đủ" and len(pool.goi) == 2, kq
+    assert any(m.loai == "du_lieu" for m in mem.muc.values())
     assert ("CÒN THIẾU" in mem.map()) == bool(THIEU)
 q.verify.check = cu
-nhac = q.loi_nhac(mem, "đề", [RA])
+nhac, _ = q.loi_nhac(mem, "đề", [RA])
 assert "`don`" in nhac and RA in nhac and "Quy định số 3" in nhac
+mem.them_nguon("/tmp/du_lieu/tep/lich_ban_0012.pdf", "tệp kèm", tom_tat="tệp kèm của M-302")
+nhac, chung_tu = q.loi_nhac(mem, "đề", [q.BANG_XET], "xet", {"gia": {"tep": "/app/files/gia.csv", "mo_ta": "Tập `gia`: 3 mục, lấy từ /app/files/gia.csv"}}, True)
+assert chung_tu == ["lich_ban_0012.pdf|M-302|0012"] and "`gia`" in nhac and "`viec`" in nhac and q.BANG_XET in nhac
+assert tn.dia_chi("xem http://a.local:80/x, DISPLAY=:1") == [] and tn.dia_chi("ở http://a.local:80/x.") == ["http://a.local:80/x"]
 print("ok")

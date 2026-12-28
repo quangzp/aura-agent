@@ -4,12 +4,13 @@ Bước xong bình thường thì đi tiếp, không hỏi thêm model. Plan ch�
 """
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .. import verify
-from . import plan as pl, quy_tac, suy_luan, thuc_thi
+from . import plan as pl, quy_tac, suy_luan, thu_nguon, thuc_thi
 from .memory import dung_memory
 from .plan import Buoc, Plan
 
@@ -35,6 +36,7 @@ TRAN_LAM = 2
 TRAN_SUA_CUOI = 1
 # Bước chốt chỉ ghi kết quả đang có, không làm lại từ đầu.
 LUOT_BUOC_CHOT = 8
+TRAN_KET_QUA = 8_000
 MOI_TRUONG_WEB = "Người thực hiện có dòng lệnh, Python và script xem trang, gửi biểu mẫu của phần mềm web."
 
 
@@ -82,17 +84,18 @@ class DieuPhoi:
         return bc
 
     async def _quy_tac(self, buoc: Buoc, han: float) -> BaoCao | None:
-        """Bài tính số liệu trên web: suy luận viết quy tắc, code áp. None thì làm theo cách thường, với dữ liệu đã tải (nếu tải được)."""
-        if self.model_manh is None or not quy_tac.hop(self.mem, self.plan, buoc):
+        """Bước quyết định có nhiều quy định: suy luận viết quy tắc, code áp. None thì làm theo cách thường."""
+        if self.model_manh is None or not (kieu := quy_tac.kieu(self.mem, self.plan, buoc)):
             return None
+        viec_sau = any(b.loai == "ghi" for b in self.plan.buoc[self.plan.buoc.index(buoc) + 1:])
         ra = await quy_tac.lam(
             self.mem, buoc, de=self.de, environment=self.environment, client=self.client, pool=self.pool, model=[self.model_manh, self.model_nhanh],
-            trajectory=self.trajectory, deadline=han, dau_vao=self.dau_vao, goc_gio=self.bat_dau,
+            trajectory=self.trajectory, deadline=han, dau_vao=self.dau_vao, goc_gio=self.bat_dau, kieu=kieu, viec_sau=viec_sau,
         )
         if ra is None:
             return None
-        bc = thuc_thi.BaoCao(buoc.id, "xong", ra[-2000:], luot=1)
-        self.mem.them_ket_qua(buoc.id, f"Kết quả {buoc.id}: {buoc.muc_tieu[:80]}", ra[-2000:])
+        bc = thuc_thi.BaoCao(buoc.id, "xong", ra[-TRAN_KET_QUA:], luot=1)
+        self.mem.them_ket_qua(buoc.id, f"Kết quả {buoc.id}: {buoc.muc_tieu[:80]}", (f"Quyết định, làm theo `viec` rồi nộp theo `ket_luan` ({quy_tac.BANG_XET}):\n" if viec_sau else "") + ra[-TRAN_KET_QUA:])
         self.bao_cao.append(bc)
         return bc
 
@@ -188,7 +191,9 @@ async def lam_bai(
     han = bat_dau + HAN_CHUNG
     dau_vao = await verify.snapshot(environment, instruction, han)
     chung = {"client": client, "pool": pool, "trajectory": trajectory}
-    mem = await dung_memory(environment, instruction, model=model_nhanh, deadline=bat_dau + 150, **chung)
+    # Tải phần mềm web chạy song song với đọc tài liệu nên hầu như không tốn thêm giờ.
+    mem, kq = await asyncio.gather(dung_memory(environment, instruction, model=model_nhanh, deadline=bat_dau + 150, **chung), thu_nguon.tai(environment, instruction, bat_dau + 150))
+    await thu_nguon.ghi(mem, kq, de=instruction, environment=environment, model=model_nhanh, deadline=bat_dau + 170, **chung)
     plan = await pl.soan_plan(de=instruction, mem=mem, model=model, deadline=bat_dau + 210, **chung)
     d = DieuPhoi(mem, plan, instruction, environment, client, pool, trajectory, dau_vao, bat_dau, model, model_nhanh, model_manh, giai_truoc)
     await d.chay()

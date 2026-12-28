@@ -118,6 +118,11 @@ class Memory:
         self.muc: dict[str, Muc] = {}
         self.quan_he: list[str] = []
         self.dau_ra: list[str] = []
+        # Dữ liệu phần mềm đã được code tải sẵn (thu_nguon.py), và những chỗ chưa tải được.
+        self.da_tai = False
+        self.thieu: list[str] = []
+        self.tran_nho = TRAN_DUA_HET
+        self.tran_goi = dict(TRAN_GOI)
         # Những lần đơn vị khác phải xin thêm, để biết gói chọn thiếu gì.
         self.nhat_ky: list[dict[str, Any]] = []
         self._dem: Counter[str] = Counter()
@@ -199,7 +204,7 @@ class Memory:
 
     def nho(self) -> bool:
         """Nhỏ tới mức bước nào cũng được cấp toàn bộ."""
-        return self.tong_token() <= TRAN_DUA_HET
+        return self.tong_token() <= self.tran_nho
 
     def danh_muc(self, *, bo: set[str] = frozenset()) -> str:
         return "\n".join(m.ten() for m in self.muc.values() if m.ma not in bo and not m.bi_thay_boi)
@@ -260,7 +265,7 @@ class Memory:
 
         `ca_bai`: bước này làm trọn bài nên cần mọi thứ, miễn là vừa trần. `rut` rút gọn nguyên văn từng mục trước khi tính chỗ.
         """
-        tran = tran or TRAN_GOI[don_vi]
+        tran = tran or self.tran_goi[don_vi]
         ma_la = [m if m.startswith("#") else f"#{m}" for m in can_du_lieu]
         khong_thay = [m for m in ma_la if m not in self.muc]
         chon = [m for m in ma_la if m in self.muc]
@@ -404,6 +409,16 @@ async def _chep_anh(environment: BaseEnvironment, duong_dan: str, **kw: Any) -> 
     if not chu or ket == "length":
         return None
     return documents._MARKER_RE.sub("", chu).strip() or None
+
+
+async def chep_chu(environment: BaseEnvironment, duong_dan: str, **kw: Any) -> str | None:
+    """Chữ của một ảnh hoặc PDF scan, chép bằng model nhìn ảnh; None nếu không đọc được trọn."""
+    if not duong_dan.lower().endswith(".pdf"):
+        return await _chep_anh(environment, duong_dan, **kw)
+    cache: dict[tuple[str, int], str] = {}
+    await documents.read_document({"path": duong_dan}, environment, kw["deadline"], client=kw["client"], model=kw["model"], trajectory=kw["trajectory"], cache=cache, page_counts={}, pool=kw["pool"])
+    chu = "\n".join(cache[k] for k in sorted(cache))
+    return chu if chu.strip() and documents.UNREAD_MARKER not in chu else None
 
 
 async def dung_memory(

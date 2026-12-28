@@ -1,7 +1,8 @@
-"""Bài tính số liệu trên phần mềm web, nhiều quy định: code tải dữ liệu, `v-pro` viết quy tắc thành hàm, code áp lên mọi mục.
+"""Bài có nhiều quy định mà dữ liệu đã tải đủ: `v-pro` viết quy tắc thành hàm trong một request, code áp lên mọi mục rồi kiểm.
 
-Model không chọn mục nào thuộc kỳ nào; nó chỉ viết quy tắc cho một mục bất kỳ. Hỏng thì trả None, bước được làm theo cách thường
-với dữ liệu đã tải sẵn.
+Hai kiểu. Cộng, đếm số liệu theo kỳ thì GHI SỔ: mỗi mục tự ghi vào sổ phần nó đóng góp. Phải quyết định, chọn, đối chiếu thì lập
+BẢNG XÉT: mỗi đối tượng một dòng, mỗi điều kiện một cột, quyết từ bảng. Cả hai: phần thấy dữ liệu không được chọn sẵn theo kết quả, và
+nguồn nào không dùng tới thì phải nói lý do. Hỏng thì trả None, bước được làm theo cách thường với dữ liệu đã tải sẵn.
 """
 from __future__ import annotations
 
@@ -16,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 import openai
 
 from .. import verify
-from ..tools import _PYTHONPATH
 from . import lap_tinh
+from .thu_nguon import DU_LIEU, chay
 
 if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
@@ -28,17 +29,19 @@ if TYPE_CHECKING:
     from .memory import Memory
     from .plan import Buoc, Plan
 
-DU_LIEU, SCRIPT = "/tmp/du_lieu", "/tmp/quy_tac.py"
-GIAY_TAI = 90.0
+SCRIPT = "/tmp/quy_tac.py"
+BANG_XET = "/tmp/bang_xet.json"  # chỗ ghi quyết định khi bước không có tệp nào khác
 # Còn ít giờ hơn thế này thì không kịp viết và chạy.
 GIAY_TOI_THIEU = 60.0
 # `v-pro` hết hạn mức thì chờ chừng này rồi mới nhờ model khác; model nhỏ viết sổ sai nhiều hơn hẳn.
 CHO_MODEL = 75.0
 NHIP_CHO = 6.0
 LAN_VIET = 3
-MA_GOI = "ap_quy_tac"
+XEM = "XEM LẠI: "
+HAM = {"so": ("ghi_so", "tra_so"), "xet": ("lap_bang", "quyet")}
+CHAY = {"so": "ap_quy_tac", "xet": "ap_bang_xet"}
+_HERE = Path(__file__).resolve().parent
 MAX_TOKENS = 8192
-_CONG_CU = Path(__file__).resolve().parents[1] / "cong_cu"
 
 LOI_NHAC = """Viết một module Python định nghĩa quy tắc tính. Code khác đã tải đủ dữ liệu, sẽ gọi hai hàm của bạn trên TOÀN BỘ dữ liệu, kiểm sổ rồi ghi tệp kết quả. Đúng khung này:
 
@@ -75,6 +78,59 @@ Chỉ dùng thư viện chuẩn, thêm được `from co_ban import lam_tron` (l
 ## Dữ liệu
 {du_lieu}"""
 
+LOI_NHAC_XET = """Viết một module Python quyết định công việc dưới đây theo đúng quy định. Code khác đã tải đủ dữ liệu, sẽ gọi hai hàm của bạn, kiểm rồi ghi kết quả. Đúng khung này:
+
+```python
+KHONG_DUNG = {{}}  # {{"tên nguồn": "lý do"}} cho mỗi tập, mỗi chứng từ không ảnh hưởng tới kết quả
+DOC = {{}}  # điều phải đọc hiểu lời văn hoặc chứng từ mới biết, ghi kèm tên chứng từ hoặc mã mục đã đọc
+
+def lap_bang(dl):
+    bang = []
+    # mỗi đối tượng phải xét là MỘT dòng: mã, các dữ kiện, rồi mỗi điều kiện của quy định một cột
+    return bang
+
+def quyet(bang):
+    ...
+    return {{{tep}}}
+```
+
+Trước hết xác định ĐỐI TƯỢNG: thứ nhỏ nhất mà quy định xét riêng (từng món trong yêu cầu, từng phiếu, từng cặp người với khung giờ), không phải cả yêu cầu nếu quy định xét từng phần.
+
+`lap_bang(dl)`: `dl` là dict {{tên tập: list dict}} đúng như phần Dữ liệu.
+- Tạo dòng cho MỌI đối tượng ứng viên, kể cả đối tượng sẽ bị loại; không lọc bớt trước khi xét.
+- Mỗi vế quy định thành một cột, ghi chú mã vế (#Q03) ngay cạnh. Cột ghi giá trị thật dùng để xét (ngày, số tiền, trạng thái, số ngày đã qua) rồi mới tới đúng/sai. Xét đủ mọi vế cho mọi dòng, đừng dừng ở vế đầu tiên bị vướng.
+- Một điều kiện dựa vào nhiều nguồn (bảng, thư, tệp kèm, thông báo) thì gộp đủ các nguồn đó. Dòng bị hủy, hết hiệu lực, gửi từ người không đúng thì bỏ theo quy định.
+- Giá trị nào có trong `dl` thì tra từ `dl` theo mã, không chép tay. Chỉ thứ nằm trong lời văn hoặc chứng từ mới ghi vào DOC. Tiền, ngày, đếm đều do code tính.
+
+`quyet(bang)`: chỉ thấy `bang` và DOC, không thấy `dl` hay biến của `lap_bang`; nên bảng phải có sẵn mọi cột cần để ghi kết quả (tên, địa chỉ nhận, mã thư được trả lời...). Áp thứ tự ưu tiên, giới hạn chung giữa các dòng, cách chọn khi có nhiều phương án (thử đủ mọi phương án bằng code), mã lý do. Trả về nội dung từng tệp: JSON với tệp .json, list dict với .csv và .xlsx.
+{viec_sau}
+Chỉ dùng thư viện chuẩn, thêm được `from co_ban import doi_ngay, doi_tien, lam_tron` (doi_ngay("05/03/2026") ra date, hiểu cả 2026-03-05; doi_tien("1.250.000 đ") ra int; lam_tron(x, don_vi=1), nửa thì lên). Ô trống có thể là "" hoặc None. Code gọn, dưới 150 dòng, ghi chú ngắn, không viết lời suy nghĩ, không in gì. Chỉ trả về một khối ```python.
+
+## Đề bài
+{de}
+
+## Quy định
+{quy_dinh}
+
+## Dữ liệu
+Các tập trong `dl`: {tap}. Chứng từ (chỉ có chữ ở dưới, không nằm trong `dl`): {chung_tu}.
+
+{du_lieu}"""
+VIEC_SAU = """- Bước sau có người khác THAO TÁC trên phần mềm theo {tep}, họ không đọc lại quy định. Tệp này phải là {{"viec": [...], "ket_luan": {{...}}}}: `viec` là từng thao tác phải làm, theo thứ tự, mỗi thao tác đủ giá trị phải điền (mã, số tiền, lý do, người nhận, thư được trả lời, nguyên văn nội dung). Bấm từ chối, gửi thư báo từ chối cũng là việc phải làm; chỉ đối tượng mà đề bảo để nguyên thì không có trong `viec`. `ket_luan` là nội dung các tệp mà đề bắt nộp, nếu mọi thao tác đều thành công.
+"""
+
+XEM_LAI = """Module vừa rồi:
+```python
+{script}
+```
+
+Nó chạy được, ra kết quả:
+{ra}
+
+Nhưng còn các chỗ sau, là nguồn chưa được dùng tới hoặc việc còn thiếu thông tin:
+{chua}
+
+Đọc lại từng chỗ. Việc thiếu thông tin thì sửa cho đủ. Không nguồn nào ảnh hưởng tới kết quả thì chỉ trả về một khối ```python có đúng dòng `KHONG_DUNG = {{"tên nguồn": "lý do"}}`. Có nguồn ảnh hưởng thì trả về một khối ```python gồm những hàm và hằng số phải sửa, mỗi thứ viết lại trọn vẹn; phần không nhắc tới được giữ nguyên."""
 SUA = """Module vừa rồi:
 ```python
 {script}
@@ -83,67 +139,63 @@ SUA = """Module vừa rồi:
 Chạy xong, code kiểm thấy:
 {loi}
 
-Sửa rồi trả về lại TOÀN BỘ module trong một khối ```python."""
+Trả về một khối ```python chỉ gồm những hàm và hằng số phải sửa, mỗi thứ viết lại trọn vẹn; phần không nhắc tới được giữ nguyên."""
 
 
-def hop(mem: Memory, plan: Plan, buoc: Buoc) -> bool:
-    """Chỉ dùng khi bài tra cứu trên web, mọi việc nằm trong một bước tính và có nhiều quy định."""
-    return bool(
-        not plan.sua_phan_mem and len(plan.buoc) == 1 and buoc.loai == "tinh" and buoc.tep
-        and any(n.loai == "phần mềm web" for n in mem.nguon.values())
-        and not any(n.loai in ("màn hình", "bảng") for n in mem.nguon.values())
-        and lap_tinh.can_lap(lap_tinh.cac_ve(mem))
-    )
+def kieu(mem: Memory, plan: Plan, buoc: Buoc) -> str | None:
+    """"so", "xet", hoặc None nếu bước không nên làm cách này: ít quy định, hoặc dữ liệu chưa tải đủ để code áp."""
+    if not mem.da_tai or mem.thieu or buoc.loai != "tinh" or not lap_tinh.can_lap(lap_tinh.cac_ve(mem)):
+        return None
+    if any(n.trang_thai.startswith("CHƯA") for n in mem.nguon.values()):
+        return None
+    if not plan.sua_phan_mem and len(plan.buoc) == 1 and buoc.tep and not any(n.loai in ("bảng", "tệp kèm") for n in mem.nguon.values()):
+        return "so"
+    return "xet"
 
 
-async def _chay(environment: BaseEnvironment, lenh: str, giay: float) -> str:
-    r = await environment.exec(f"bash -c {shlex.quote(_PYTHONPATH + lenh)}", timeout_sec=max(1, int(giay)))
-    if r.return_code != 0:
-        raise RuntimeError((r.stderr or r.stdout or "").strip()[-600:])
-    return r.stdout or ""
-
-
-async def tai_du_lieu(mem: Memory, environment: BaseEnvironment, deadline: float) -> bool:
-    """Tải mọi bảng của phần mềm web về DU_LIEU và ghi mô tả vào memory. True nếu tải đủ."""
-    web = [n for n in mem.nguon.values() if n.loai == "phần mềm web"]
-    giay = min(GIAY_TAI, deadline - time.monotonic() - GIAY_TOI_THIEU)
-    if giay < 10:
-        return False
+async def them_bang(mem: Memory, environment: BaseEnvironment, deadline: float) -> dict[str, dict[str, Any]]:
+    """Đổi các bảng trong tệp của bài và tệp kèm thành tập cùng chỗ với dữ liệu web. Trả về {tên tập: mô tả}."""
+    if not any(n.ten.lower().endswith((".xlsx", ".xlsm", ".csv", ".tsv")) for n in mem.nguon.values()):
+        return {}
     try:
-        await environment.exec("mkdir -p /tmp/cong_cu", timeout_sec=10)
-        for ten in ("co_ban.py", "trang.py", "thu_web.py", "ap_quy_tac.py"):
-            await asyncio.wait_for(environment.upload_file(_CONG_CU / ten, f"/tmp/cong_cu/{ten}"), 20)
-        ra = await _chay(environment, f"python3 /tmp/cong_cu/thu_web.py {DU_LIEU} {giay:.0f} {' '.join(shlex.quote(n.ten) for n in web)}", giay + 25)
-        kq = json.loads(ra.strip().splitlines()[-1])
+        for p in (_HERE / "quet.py", _HERE.parent / "cong_cu" / "tach_bang.py"):
+            await asyncio.wait_for(environment.upload_file(p, f"/tmp/cong_cu/{p.name}"), 20)
+        return json.loads((await chay(environment, f"python3 /tmp/cong_cu/tach_bang.py {DU_LIEU} /app {DU_LIEU}/tep", min(40, deadline - time.monotonic()))).strip().splitlines()[-1])
     except Exception:
-        return False
-    if not kq["tap"]:
-        return False
-    for ten, t in kq["tap"].items():
-        mem.them_muc("du_lieu", web[0].ma, f"Dữ liệu web `{ten}`: {t['so_muc']} mục, tệp {DU_LIEU}/{ten}.json", f"{t['mo_ta']}\nTệp JSON (list dict): {DU_LIEU}/{ten}.json")
-    for n in web:
-        n.trang_thai = f"đã tải các bảng về {DU_LIEU}" + (f", CÒN THIẾU: {'; '.join(kq['thieu'])[:400]}" if kq["thieu"] else "")
-    return not kq["thieu"]
+        return {}
 
 
-def loi_nhac(mem: Memory, de: str, tep: list[str]) -> str:
+def loi_nhac(mem: Memory, de: str, tep: list[str], kieu: str = "so", bang: dict[str, dict[str, Any]] | None = None, viec_sau: bool = False) -> tuple[str, list[str]]:
+    """(lời nhắc, các chứng từ mà module phải dùng hoặc khai là không liên quan)."""
     ma_de = next(iter(mem.nguon), None)
     con = [m for m in mem.muc.values() if not m.bi_thay_boi and m.nguon != ma_de]
-    dl = [m for m in con if m.loai == "du_lieu"]
-    return LOI_NHAC.format(
-        tap=", ".join(t for m in dl for t in re.findall(r"^Tập (`[^`]+`)", m.nguyen_van)),
-        tep=", ".join(f"{json.dumps(p, ensure_ascii=False)}: ..." for p in tep), de=de.strip(), quy_dinh="\n\n".join(m.day_du() for m in con if m.loai != "du_lieu"), du_lieu="\n\n".join(m.nguyen_van for m in dl),
-    )
+    # Bảng đã thành tập thì dùng mô tả của tập, khỏi in hai lần.
+    da_doi = {b["tep"] for b in (bang or {}).values()}
+    dl = [m for m in con if m.loai in ("du_lieu", "ket_qua") and not (m.nguon in mem.nguon and mem.nguon[m.nguon].ten in da_doi)]
+    chu_dl = [m.nguyen_van for m in dl] + [b["mo_ta"] for b in (bang or {}).values()]
+    tap = ", ".join(t for c in chu_dl for t in re.findall(r"^Tập (`[^`]+`): \d+ mục", c))
+    chung = {
+        "tap": tap, "tep": ", ".join(f"{json.dumps(p, ensure_ascii=False)}: ..." for p in tep), "de": de.strip(),
+        "quy_dinh": "\n\n".join(m.day_du() for m in con if m not in dl and m.loai != "du_lieu"), "du_lieu": "\n\n".join(chu_dl),
+    }
+    if kieu == "so":
+        return LOI_NHAC.format(**chung), []
+    # Mỗi chứng từ kèm các tên khác mà module có thể gọi nó: mã mục chứa nó, dãy số trong tên tệp.
+    chung_tu = [
+        "|".join([ten := n.ten.rsplit("/", 1)[-1], *re.findall(r"(?<=[ ,])[\w-]*\d[\w-]*(?=,|$)", n.tom_tat), *re.findall(r"\d{4,}", ten)])
+        for n in mem.nguon.values() if n.loai == "tệp kèm" and n.ten not in da_doi
+    ]
+    return LOI_NHAC_XET.format(**chung, chung_tu=", ".join(x.split("|")[0] for x in chung_tu) or "không có", viec_sau=VIEC_SAU.format(tep=tep[0]) if viec_sau else ""), chung_tu
 
 
-def lay_script(chu: str) -> str | None:
+def lay_script(chu: str, ham: tuple[str, ...] = HAM["so"]) -> str | None:
     khoi = re.findall(r"```(?:python)?\s*\n(.*?)```", chu, re.S)
     s = khoi[-1] if khoi else chu
-    return s if "def ghi_so(" in s and "def tra_so(" in s else None
+    return s if all(f"def {h}(" in s for h in ham) else None
 
 
-async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPool, model: list[str], trajectory: TrajectoryLogger, deadline: float, goc_gio: float | None = None) -> str | None:
-    """Một request viết module. Chờ `model[0]` khi hết hạn mức thay vì đổi ngay sang model yếu hơn như phần còn lại của harness."""
+async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPool, model: list[str], trajectory: TrajectoryLogger, deadline: float, goc_gio: float | None = None, kieu: str = "so", cu: str = "") -> str | None:
+    """Một request viết module, hoặc sửa module `cu`: phần viết lại được nối vào cuối nên định nghĩa sau thay định nghĩa trước. Chờ `model[0]` khi hết hạn mức thay vì đổi ngay sang model yếu hơn như phần còn lại của harness."""
     bat_dau = time.monotonic()
     con = list(model)
     while con and deadline - time.monotonic() > 10:
@@ -163,9 +215,12 @@ async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPoo
         except openai.APIStatusError:
             con.pop(0)
             continue
-        script = lay_script(res.choices[0].message.content or "") if res.choices else None
+        chu = (res.choices[0].message.content or "") if res.choices else ""
+        script = lay_script(chu, HAM[kieu])
+        if script is None and cu and "```" in chu and re.search(r"^(?:def |[A-Z_]+ *=)", va := lay_script(chu, ()), re.M):
+            script = f"{cu.rstrip()}\n\n\n{va}"
         # Module coi như một lời gọi công cụ, để log có cả đầu ra khi áp nó.
-        trajectory.record_response(step=len(trajectory.steps) + 1, model=con[0], response=res, tool_calls=[{"id": MA_GOI, "name": "ap_quy_tac", "arguments": "{}"}] if script else [], elapsed_sec=time.monotonic() - (goc_gio or bat_dau))
+        trajectory.record_response(step=len(trajectory.steps) + 1, model=con[0], response=res, tool_calls=[{"id": CHAY[kieu], "name": CHAY[kieu], "arguments": "{}"}] if script else [], elapsed_sec=time.monotonic() - (goc_gio or bat_dau))
         if script:
             return script
         if len(con) > 1:
@@ -177,35 +232,54 @@ async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPoo
 
 async def lam(
     mem: Memory, buoc: Buoc, *, de: str, environment: BaseEnvironment, client: AsyncOpenAI, pool: ModelPool, model: list[str],
-    trajectory: TrajectoryLogger, deadline: float, dau_vao: dict[str, Any] | None = None, goc_gio: float | None = None,
+    trajectory: TrajectoryLogger, deadline: float, dau_vao: dict[str, Any] | None = None, goc_gio: float | None = None, kieu: str = "so", viec_sau: bool = False,
 ) -> str | None:
-    """Kết quả của bước (đầu ra của code áp quy tắc) nếu mọi phép kiểm đều đạt, None nếu không làm được cách này."""
-    if not await tai_du_lieu(mem, environment, deadline):
+    """Kết quả của bước (đầu ra của code áp quy tắc) nếu mọi phép kiểm đều đạt, None nếu không làm được cách này.
+
+    `viec_sau`: còn bước thao tác phía sau, nên kết quả phải là danh sách việc đủ để làm theo.
+    """
+    if deadline - time.monotonic() < GIAY_TOI_THIEU:
         return None
-    tin = [{"role": "user", "content": loi_nhac(mem, de, buoc.tep)}]
+    tep = [BANG_XET, *(p for p in buoc.tep if p.startswith("/app/output"))] if viec_sau or not buoc.tep else buoc.tep
+    bang = await them_bang(mem, environment, deadline) if kieu == "xet" else {}
+    nhac, chung_tu = loi_nhac(mem, de, tep, kieu, bang, viec_sau)
+    tin = [{"role": "user", "content": nhac}]
+    truoc = ""
+    duoc = None  # kết quả dùng được đang có; lần viết lại hỏng thì giữ nó
     for _ in range(LAN_VIET):
         if deadline - time.monotonic() < GIAY_TOI_THIEU:
-            return None
-        script = await viet(tin, client=client, pool=pool, model=model, trajectory=trajectory, deadline=deadline, goc_gio=goc_gio)
+            return duoc
+        script = await viet(tin, client=client, pool=pool, model=model, trajectory=trajectory, deadline=deadline, goc_gio=goc_gio, kieu=kieu, cu=truoc)
         if script is None:
-            return None
-        ra, loi = await ap(script, buoc, environment, deadline)
-        loi += await verify.check(environment, dau_vao, de, deadline) if not loi else []
-        trajectory.record_tool_results([{"tool_call_id": MA_GOI, "name": "ap_quy_tac", "output": "\n".join(dict.fromkeys([ra, *loi]))}], elapsed_sec=time.monotonic() - (goc_gio or 0))
+            return duoc
+        ra, loi = await ap(script, tep, environment, deadline, kieu, chung_tu)
+        if not loi and not viec_sau:
+            loi += await verify.check(environment, dau_vao, de, deadline)
+        trajectory.record_tool_results([{"tool_call_id": CHAY[kieu], "name": CHAY[kieu], "output": "\n".join(dict.fromkeys([ra, *loi]))}], elapsed_sec=time.monotonic() - (goc_gio or 0))
         if not loi:
-            return ra
+            chua = [x.removeprefix(XEM) for x in ra.splitlines() if x.startswith(XEM)]
+            if duoc is not None or not chua:
+                return ra
+            duoc, truoc, tot = ra, script, script
+            tin = [tin[0], {"role": "user", "content": XEM_LAI.format(script=script, ra=ra[ra.rfind("Kết quả:"):][:3000], chua="\n".join(f"- {x}" for x in chua))}]
+            continue
+        if duoc is not None:
+            await ap(tot, tep, environment, deadline, kieu, chung_tu)  # bản sửa hỏng đã xóa tệp kết quả: chạy lại bản trước
+            return duoc
+        truoc = script
         tin = [tin[0], {"role": "user", "content": SUA.format(script=script, loi="\n".join(loi)[:4000])}]
-    return None
+    return duoc
 
 
-async def ap(script: str, buoc: Buoc, environment: BaseEnvironment, deadline: float) -> tuple[str, list[str]]:
+async def ap(script: str, tep: list[str], environment: BaseEnvironment, deadline: float, kieu: str = "so", chung_tu: list[str] = ()) -> tuple[str, list[str]]:
     """Chạy module trên dữ liệu đã tải. Trả về (đầu ra, các lỗi)."""
     giay = min(60.0, deadline - time.monotonic())
-    tep = " ".join(shlex.quote(p) for p in buoc.tep)
+    ds = " ".join(map(shlex.quote, tep))
+    them = f" --chung-tu {' '.join(map(shlex.quote, chung_tu))}" if chung_tu else ""
     # Xóa kết quả của lần trước, kẻo lần này không ghi mà vẫn tưởng là có.
-    lenh = f"rm -f {tep}; cat > {SCRIPT} <<'__QUY_TAC__'\n{script}\n__QUY_TAC__\ntimeout {max(5, int(giay) - 3)} python3 /tmp/cong_cu/ap_quy_tac.py {SCRIPT} {DU_LIEU} {tep} 2>&1; for p in {tep}; do [ -s \"$p\" ] || echo \"CHƯA ĐẠT: chưa ghi tệp $p\"; done"
+    lenh = f"rm -f {ds}; cat > {SCRIPT} <<'__QUY_TAC__'\n{script}\n__QUY_TAC__\ntimeout {max(5, int(giay) - 3)} python3 /tmp/cong_cu/{CHAY[kieu]}.py {SCRIPT} {DU_LIEU} {ds}{them} 2>&1; for p in {ds}; do [ -s \"$p\" ] || echo \"CHƯA ĐẠT: chưa ghi tệp $p\"; done"
     try:
-        ra = await _chay(environment, lenh, giay)
+        ra = await chay(environment, lenh, giay)
     except Exception as exc:
         return "", [f"không chạy được: {exc}"]
     i = ra.find("CHƯA ĐẠT: ")

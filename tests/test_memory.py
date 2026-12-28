@@ -157,11 +157,8 @@ def mem_mau():
 
 def chon(mem, dua_het=0, **kw):
     """Mặc định tắt đường "đưa hết" để thử phần chọn; memory mẫu vốn nhỏ."""
-    cu, mm.TRAN_DUA_HET = mm.TRAN_DUA_HET, dua_het
-    try:
-        return asyncio.run(mem.chon_goi(deadline=time.monotonic() + 20, **kw))
-    finally:
-        mm.TRAN_DUA_HET = cu
+    mem.tran_nho = dua_het
+    return asyncio.run(mem.chon_goi(deadline=time.monotonic() + 20, **kw))
 
 
 def test_dua_het():
