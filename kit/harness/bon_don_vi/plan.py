@@ -8,7 +8,6 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import kinh_nghiem
 from .boc_tach import goi_json
 
 if TYPE_CHECKING:
@@ -387,8 +386,6 @@ async def soan_plan(
         else "Mọi mã #Q, #Y, #C phải nằm trong `can_du_lieu` của ít nhất một bước, hoặc trong `khong_lien_quan` kèm lý do."
     )
     nhac = LOI_NHAC.format(max_buoc=MAX_BUOC, gan_ma=gan_ma, de=de, map=mem.map(), du_lieu=_du_lieu(mem))
-    if luu_y := kinh_nghiem.lay("plan", nhac):
-        nhac += f"\n\n{luu_y}"
     goi = {"pool": pool, "model": model, "deadline": deadline, "trajectory": trajectory, "max_tokens": MAX_TOKENS}
     data = await goi_json(client, noi_dung=nhac, **goi)
     if data is None:

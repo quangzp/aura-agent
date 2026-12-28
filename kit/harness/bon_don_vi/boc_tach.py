@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 import openai
 
 from ..llm import ModelPool, is_refused
-from . import kinh_nghiem
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI
@@ -308,8 +307,6 @@ async def boc_tach(
     """Trả về (tóm tắt, các mục, quan hệ). Lượt nào hỏng thì câu của lượt đó không thuộc mục nào."""
     async def mot_luot(phan: list[Cau]) -> tuple[str, list[dict[str, Any]], list[dict[str, str]]]:
         nhac = LOI_NHAC.format(nguon_khac=", ".join(nguon_khac[:30]) or "không có", ten=ten, cau="\n".join(map(_in_cau, phan)))
-        if luu_y := kinh_nghiem.lay("memory", nhac):
-            nhac += f"\n\n{luu_y}"
         data = await goi_json(client, pool=pool, model=model, noi_dung=nhac, deadline=deadline, trajectory=trajectory)
         return kiem_ket_qua(data, phan) if data else ("", [], [])
 

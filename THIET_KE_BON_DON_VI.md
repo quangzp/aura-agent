@@ -225,10 +225,10 @@ Cách chọn:
 
 Gói luôn kèm map, và cuối gói liệt kê những mục **chưa đưa vào**. Quy định luôn ở dạng nguyên văn; nghi ngờ thì đưa thừa.
 
-| Đơn vị | Trần gói | Trong đó chừa cho lưu ý (6.5) |
-|---|---|---|
-| Thực thi | 6.000 token | 600 |
-| Suy luận | 12.000 token | 600 |
+| Đơn vị | Trần gói |
+|---|---|
+| Thực thi | 6.000 token |
+| Suy luận | 12.000 token |
 
 Hết chỗ thì dữ liệu và bối cảnh chỉ còn tên, không hạ quy định. Quy định vẫn không vừa thì báo plan tách bước.
 
@@ -237,33 +237,6 @@ Thiếu thì thực thi tự tra bằng `nho_xem(mã)`, `nho_tim(từ khóa)`. �
 ### 6.4. Bài mà dữ liệu nằm trong phần mềm
 
 Ở bài web và màn hình, phần lớn dữ liệu chưa đọc được lúc đầu. Map ghi nguồn đó là `CHƯA ĐỌC`; bước 1 là thu thập (`doc`), sau đó plan được xét một lần khi đã có dữ liệu thật.
-
-### 6.5. Lưu ý kinh nghiệm
-
-Là cách làm rút ra từ các lượt chạy trên máy đội, tách khỏi dữ liệu của bài. Mỗi bài lúc chấm chạy trong container riêng, chỉ đọc và không có mạng ngoài, nên harness **không học thêm được khi chấm**: mọi lưu ý phải đóng sẵn trong image.
-
-Mỗi đơn vị có danh sách riêng, tối đa 600 token mỗi lượt gọi. Chỗ này chừa cả khi chưa có lưu ý, để thêm sau không đẩy dữ liệu của bài ra. Lưu ý có thể gắn từ khóa để chỉ hiện ở bước liên quan. Nó chỉ là gợi ý: đề và quy định của bài luôn được ưu tiên.
-
-| Đơn vị | Lưu ý nối vào |
-|---|---|
-| Plan | lời nhắc lên plan |
-| Memory | lời nhắc bóc tách và lời nhắc chọn mục |
-| Suy luận, thực thi | cuối gói dữ liệu |
-
-**Được ghi gì.** Thể lệ cấm ghi sẵn đáp án. Phép thử: lưu ý còn đúng khi đổi hết tên, mã và số liệu của bài.
-
-| Được | Không được |
-|---|---|
-| "Ô chọn có sẵn giá trị mặc định: chọn xong nhìn lại rồi mới bấm" | "Phiếu PC-012 thì từ chối" |
-| "Đọc hết hộp thư: thư sau có thể thay yêu cầu trước" | "Bài duyệt chi quỹ có 2 phiếu sai" |
-
-**Quy trình đưa vào kho:**
-
-1. Từ log, lọc chỗ đáng học: bước làm lại, plan bị xét, phải xin thêm dữ liệu, kết quả sai.
-2. `v-pro` đề xuất lưu ý; người trong đội duyệt.
-3. Chạy có và không có lưu ý đó, trên cả dạng bài khác. Không giảm điểm mới đóng gói.
-
-Chỉ 6 bài mẫu có điểm thật. Lượt chạy chưa kiểm chứng thì không rút ra kết luận "làm thế này là đúng".
 
 ## 7. Đơn vị suy luận
 
@@ -342,7 +315,6 @@ Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v
 | `memory.py` | dựng các tầng, cấp gói dữ liệu, tra thêm |
 | `boc_tach.py` | tách câu, gom câu thành mục |
 | `quet.py` | chạy trong container: liệt kê tệp, lấy chữ, tả bảng |
-| `kinh_nghiem.py`, `kinh_nghiem.json` | lưu ý của từng đơn vị |
 | `suy_luan.py` | `GIAI_BUOC`, `PHAN_TICH`, mức suy luận |
 | `thuc_thi.py` | vòng gọi công cụ trong một bước |
 | `../cong_cu/co_ban.py` | thư viện cho script của model trong container |
@@ -355,8 +327,7 @@ Dùng lại `llm.py` (thử lại, đổi model), `tools.py`, `documents.py`, `s
 2. **Plan**, chỉ sinh plan và đọc tay. Sau đó tới **suy luận**. *Cả hai đã nối.*
 3. **Thực thi** cho bài tệp, rồi bài web. *Đã nối, chạy trọn cả hai loại với bộ chấm của BTC.*
 4. **Bài màn hình.** *Tạm chạy bằng luồng của `main`.*
-5. **Lưu ý kinh nghiệm**, lấy từ log của các bước trên và log batch cũ của đội. *Đã có chỗ chứa, chưa có lưu ý nào.*
-6. **So với `main`**: 6 bài mẫu, mỗi bài 3 lượt, so điểm, độ ổn định, thời gian, token.
+5. **So với `main`**: 6 bài mẫu, mỗi bài 3 lượt, so điểm, độ ổn định, thời gian, token.
 
 Bài chỉ được nộp trong ngày 31/12/2026. Nếu tới tối 30/12 bản này chưa hơn `main` thì đội nộp bản `main`.
 
@@ -370,7 +341,6 @@ Bài chỉ được nộp trong ngày 31/12/2026. Nếu tới tối 30/12 bản 
 | Chọn mức suy luận quá thấp | code không cho bước `tinh` dùng `tat`; tự tăng một mức khi không đạt tiêu chí |
 | Kết quả sai mà trông bình thường | tiêu chí xong cụ thể, đối chiếu trước bước ghi |
 | `v-pro` chậm hoặc bị 429 | ít request; lỗi thì dùng `v-swift` bật suy luận |
-| Kinh nghiệm chỉ đúng với bài public, làm hại bài lạ | duyệt và thử theo quy trình ở mục 6.5 |
 | Bài đơn giản bị chậm thêm | bài chỉ có tệp chỉ một bước |
 | Bài tệp nặng không xong trong 18 lượt của một bước | chưa đo; nếu gặp thì tăng số lượt, không chia bước |
 | Bài màn hình cần nhiều lượt | giới hạn riêng, làm sau cùng |

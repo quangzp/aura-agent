@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import documents
-from . import kinh_nghiem
 from .boc_tach import Cau, boc_tach, goi_json, tach_cau, tham_chieu
 
 if TYPE_CHECKING:
@@ -33,8 +32,8 @@ if TYPE_CHECKING:
 _HERE = Path(__file__).resolve().parent
 CONG_CU = "/tmp/cong_cu"
 # Đo bằng usage của gateway trên 6 bài mẫu: 2,48 ký tự mỗi token; lấy thấp hơn một chút cho chắc.
-KY_TU_MOI_TOKEN = kinh_nghiem.KY_TU_MOI_TOKEN
-# Trần cả gói của từng đơn vị, đã gồm phần chừa cho lưu ý kinh nghiệm (kinh_nghiem.TRAN_LUU_Y).
+KY_TU_MOI_TOKEN = 2.4
+# Trần cả gói của từng đơn vị.
 TRAN_GOI = {"thuc_thi": 6_000, "suy_luan": 12_000}
 # Cả memory không quá chừng này thì đưa hết: chọn chỉ bớt vài trăm token mà tốn một lượt gọi và có thể thiếu.
 TRAN_DUA_HET = 2_500
@@ -262,14 +261,13 @@ class Memory:
         `ca_bai`: bước này làm trọn bài nên cần mọi thứ, miễn là vừa trần. `rut` rút gọn nguyên văn từng mục trước khi tính chỗ.
         """
         tran = tran or TRAN_GOI[don_vi]
-        luu_y = kinh_nghiem.lay(don_vi, " ".join(can_biet))
         ma_la = [m if m.startswith("#") else f"#{m}" for m in can_du_lieu]
         khong_thay = [m for m in ma_la if m not in self.muc]
         chon = [m for m in ma_la if m in self.muc]
         het = [m.ma for m in self.muc.values() if not m.bi_thay_boi]
         tong = sum(uoc_token(rut(self.muc[m].day_du())) for m in het)
-        if (ca_bai or self.nho()) and self._phan_co_dinh() + tong <= tran - kinh_nghiem.TRAN_LUU_Y:
-            return self._dong_goi(het, khong_thay, tran, False, luu_y, rut)
+        if (ca_bai or self.nho()) and self._phan_co_dinh() + tong <= tran:
+            return self._dong_goi(het, khong_thay, tran, False, rut)
         thieu: list[str] = []
         for y in can_biet:
             hang = self._xep_hang(y)
@@ -281,8 +279,6 @@ class Memory:
         dung_model = False
         if thieu and client is not None and pool is not None:
             nhac = LOI_NHAC_CHON.format(can="\n".join(f"{i}. {y}" for i, y in enumerate(thieu, 1)), danh_muc=self.danh_muc(), nguon="\n".join(f"{n.ma} {n.ten}: {n.tom_tat[:120]}" for n in self.nguon.values()))
-            if cua_memory := kinh_nghiem.lay("memory", nhac):
-                nhac += f"\n\n{cua_memory}"
             data = await goi_json(
                 client, pool=pool, model=model, deadline=min(deadline, time.monotonic() + 30), trajectory=trajectory, max_tokens=600, noi_dung=nhac,
             )
@@ -302,20 +298,18 @@ class Memory:
         khong_thay += thieu
         for y in thieu:
             chon += [ma for ma, d in self._xep_hang(y)[:2] if d > 0.2]
-        return self._dong_goi(self._mo_rong(list(dict.fromkeys(chon))), khong_thay, tran, dung_model, luu_y, rut)
+        return self._dong_goi(self._mo_rong(list(dict.fromkeys(chon))), khong_thay, tran, dung_model, rut)
 
     def _phan_co_dinh(self) -> int:
         """Token của map, tiêu đề các phần và danh sách mục không đưa vào."""
         return uoc_token(self.map()) + 300
 
-    def _dong_goi(self, ma: list[str], khong_thay: list[str], tran: int, dung_model: bool, luu_y: str = "", rut: Callable[[str], str] = str) -> Goi:
+    def _dong_goi(self, ma: list[str], khong_thay: list[str], tran: int, dung_model: bool, rut: Callable[[str], str] = str) -> Goi:
         # Ràng buộc trước, dữ liệu sau; hết chỗ thì dữ liệu và bối cảnh chỉ còn tên.
         thu_tu = sorted(ma, key=lambda m: self.muc[m].loai not in RANG_BUOC)
         than: list[str] = []
         ten: list[str] = []
         dung = self._phan_co_dinh()
-        # Chừa chỗ cho lưu ý kể cả khi đang không có, để thêm kinh nghiệm không làm rơi dữ liệu.
-        tran -= kinh_nghiem.TRAN_LUU_Y
         vuot = False
         for x in thu_tu:
             m = self.muc[x]
@@ -337,8 +331,6 @@ class Memory:
             if len(ngoai) > 25:
                 dong.append(f"(và {len(ngoai) - 25} mục nữa, tra bằng nho_tim)")
             phan += ["## Mục khác không đưa vào", "\n".join(dong)]
-        if luu_y:
-            phan.append(luu_y)
         return Goi("\n".join(phan), [x for x in thu_tu if x not in ten], ten + ngoai, khong_thay, vuot, dung_model)
 
 

@@ -1,5 +1,5 @@
 """Memory của harness bốn đơn vị: tách câu, quét bảng, ghép nguyên văn, chọn gói. Không gọi gateway thật."""
-import asyncio, json, os, subprocess, sys, tempfile, time
+import asyncio, json, subprocess, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -9,7 +9,7 @@ sys.path.insert(0, str(KIT / "harness" / "cong_cu" / "thu_vien.zip"))
 sys.dont_write_bytecode = True
 sys.stdout.reconfigure(encoding="utf-8")
 
-from harness.bon_don_vi import boc_tach as bt, kinh_nghiem as kn, memory as mm
+from harness.bon_don_vi import boc_tach as bt, memory as mm
 from harness.llm import ModelPool
 
 QUY_CHE = """                QUY CHẾ NGHỈ PHÉP
@@ -177,44 +177,12 @@ def test_dua_het():
     assert len(chon(mem, dua_het=2500, can_biet=[], can_du_lieu=[ds[0].ma]).ma) == 1
 
 
-def test_kinh_nghiem():
-    kn.doc()  # kho thật phải đúng mẫu
-    kho = {"thuc_thi": [{"luu_y": "Nhìn lại ô chọn trước khi bấm.", "khi": ["Biểu mẫu"]}, {"luu_y": "Ghi tệp sớm."}], "plan": [{"luu_y": "x" * 5000}, {"luu_y": "Gộp việc nhỏ."}]}
-    assert "Nhìn lại" in kn.lay("thuc_thi", "điền biểu mẫu web", kho=kho) and "Nhìn lại" not in kn.lay("thuc_thi", "đọc pdf", kho=kho)
-    # Mục quá dài bị bỏ, mục sau vẫn vào; không bao giờ vượt phần chừa.
-    p = kn.lay("plan", kho=kho)
-    assert "Gộp việc nhỏ" in p and mm.uoc_token(p) <= kn.TRAN_LUU_Y and kn.lay("memory", kho=kho) == ""
-    nhieu = {"suy_luan": [{"luu_y": "lưu ý " * 20}] * 50}
-    assert 0 < mm.uoc_token(kn.lay("suy_luan", kho=nhieu)) <= kn.TRAN_LUU_Y
-    os.environ["AURA_KINH_NGHIEM"] = "0"
-    assert kn.lay("thuc_thi", kho=kho) == ""
-    del os.environ["AURA_KINH_NGHIEM"]
-    with tempfile.TemporaryDirectory() as d:
-        for hong in ('{"la": []}', '{"plan": [{"khi": ["a"]}]}', '{"plan": ["chuỗi"]}', '{"plan": [{"luu_y": "a", "khi": "b"}]}'):
-            (Path(d) / "k.json").write_text(hong, encoding="utf-8")
-            try:
-                kn.doc(Path(d) / "k.json")
-            except ValueError:
-                continue
-            raise AssertionError(hong)
-
-
-def test_luu_y_khong_lan_du_lieu():
-    # Kho đầy lưu ý: gói vẫn chứa đúng những mục như khi kho rỗng, và cả gói không vượt trần.
+def test_goi_khong_vuot_tran():
     mem = mm.Memory()
     n = mem.them_nguon("a", "văn bản")
     ma = [mem.them_muc("quy_dinh", n.ma, f"điều {i}", f"điều khoản {i} " * 40).ma for i in range(40)]
-    trong = chon(mem, can_biet=[], can_du_lieu=ma)
-    cu, kn.doc = kn.doc, lambda: {d: [{"luu_y": "lưu ý dài " * 12}] * 50 for d in kn.DON_VI}
-    try:
-        day = chon(mem, can_biet=[], can_du_lieu=ma)
-        gia = Gia({"1": [ma[0]]})
-        chon(mem, can_biet=["nhu cầu xyz"], client=gia, pool=ModelPool(["m"]), model="m")
-    finally:
-        kn.doc = cu
-    assert day.ma == trong.ma and kn.TIEU_DE in day.chu and kn.TIEU_DE not in trong.chu
-    assert 0.5 * mm.TRAN_GOI["thuc_thi"] < day.token <= mm.TRAN_GOI["thuc_thi"], day.token
-    assert kn.TIEU_DE in gia.nhac[0]
+    g = chon(mem, can_biet=[], can_du_lieu=ma)
+    assert g.vuot_tran and 0.5 * mm.TRAN_GOI["thuc_thi"] < g.token <= mm.TRAN_GOI["thuc_thi"], g.token
 
 
 def test_chon_goi():
