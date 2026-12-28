@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
 sys.dont_write_bytecode = True
 sys.stdout.reconfigure(encoding="utf-8")
 
-from harness.bon_don_vi import huong_dan as hd, memory as mm, thuc_thi as tt
+from harness.bon_don_vi import huong_dan as hd, lap_tinh as lt, memory as mm, thuc_thi as tt
 from harness.bon_don_vi.plan import Buoc, Plan
 from harness.llm import ModelPool
 
@@ -69,19 +69,21 @@ def bao(tt_="xong", **kw):
     return [("bao_cao", {"trang_thai": tt_, "ket_qua": "đã ghi", **kw})]
 
 
-def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, them_tep="", **kw):
+def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, them_tep="", quy_dinh="", giay=20, **kw):
     mem = mm.Memory()
     n = mem.them_nguon("quy_che.pdf", "pdf")
     if them_tep:
         mem.them_nguon(them_tep, "bảng")
     mem.them_muc("quy_dinh", n.ma, "điều kiện duyệt", "QUY ĐỊNH DUYỆT")
+    if quy_dinh:
+        mem.them_muc("quy_dinh", n.ma, "tiền hoàn", quy_dinh)
     if lon:
         mem.them_muc("du_lieu", n.ma, "bảng lương", "An " * 5000)
     mem.dau_ra = [RA]
     b = [Buoc("B1", "Đọc danh sách", "tinh", tep=["/tmp/a.json"]), Buoc("B2", "Xét đơn", "tinh", ["B1"], can_du_lieu=["#Q01"], tep=list(tep), so_muc=so_muc)]
     mem.them_ket_qua("B1", "danh sách", "KẾT QUẢ B1")
     gia, log, env = Gia(*tra), Log(), env or Env()
-    bc = asyncio.run(tt.lam_buoc(mem, Plan(b), b[1], de=f"Ghi {RA}", environment=env, client=gia, pool=ModelPool(["x/v-swift"]), model="x/v-swift", model_chon="x/v-flash", trajectory=log, deadline=time.monotonic() + 20, **kw))
+    bc = asyncio.run(tt.lam_buoc(mem, Plan(b), b[1], de=f"Ghi {RA}", environment=env, client=gia, pool=ModelPool(["x/v-swift"]), model="x/v-swift", model_chon="x/v-flash", trajectory=log, deadline=time.monotonic() + giay, **kw))
     return bc, gia, log, mem
 
 
@@ -210,6 +212,38 @@ def test_huong_dan_theo_tep():
     # Vào lời hệ thống khi bài có loại tệp đó, không có thì thôi.
     assert "## Bảng tính" not in lam(bao("bat_thuong"))[1].kw[0]["messages"][0]["content"]
     assert "## Bảng tính" in lam(bao("bat_thuong"), them_tep="/app/files/a.xlsx")[1].kw[0]["messages"][0]["content"]
+
+
+QD = "Điều 3. Tiền hoàn. Trừ vào kỳ của đơn nếu lập trước khóa sổ; lập sau thì trừ vào tháng lập phiếu. Không gồm phí. Khách A không tính. Đơn hủy không tính. Làm tròn xuống."
+
+
+def test_lap_tinh():
+    v = lt.tach_ve(QD)
+    assert len(v) == 6 and v[0].startswith("Điều 3. Tiền hoàn. Trừ vào kỳ") and v[1] == "lập sau thì trừ vào tháng lập phiếu."
+    ve = {"#Q02": v, "#Q03": ["một vế"], "#Q04": ["x", "y"]}
+    sot = lambda chu: [x.split(":")[0] for x in lt.con_sot(chu, ve, list(ve))]
+    assert sot("# #Q02.1-4 rồi Q02.5, #Q02.6\n# #Q03: lý do") == ["#Q04.1", "#Q04.2"]
+    # Mã không kèm số là cả mục.
+    assert sot("#Q02.1,2,3 và #Q04 #Q03.1") == ["#Q02.4", "#Q02.5", "#Q02.6"]
+    assert lt.tach_ve("a   b   c\nd   e   f") == []
+    # Ít quy định thì không bắt lập.
+    assert "tinh" not in [t["function"]["name"] for t in lam(bao("bat_thuong"))[1].kw[0]["tools"]]
+    tinh = [("tinh", {"script": "print(1)  # #Q02.1, #Q02.2"})]
+    env = Env()
+    env.tep[RA] = "[1,2]"
+    ghi = [("shell", {"command": f"python3 -c 'open(\"{RA}\")'"})]
+    bc, gia, log, _ = lam(ghi, tinh, bao(), bao(), quy_dinh=QD, env=env, giay=200)
+    n = gia.kw[0]["messages"]
+    assert "Ghi sổ trước" in n[0]["content"] and "[2] lập sau thì trừ" in n[1]["content"]
+    # Ghi kết quả khi chưa gọi `tinh` thì bị chặn một lần; chạy xong thì báo vế còn sót.
+    assert log.kq[0] == lt.CHUA_LAP and "chạy xong" in log.kq[1] and "#Q02.3" in log.kq[1] and "#Q02.2:" not in log.kq[1]
+    assert "Đối chiếu thêm" in log.kq[2] and bc.trang_thai == "xong"
+    # Xem mãi mà chưa lập thì có hai lượt chỉ còn `tinh`, gọi thứ khác không được chạy.
+    _, gia, log, _ = lam(sh("a"), sh("b"), sh("c"), sh("d"), sh("e"), sh("f"), bao("bat_thuong"), quy_dinh=QD, giay=200)
+    co = [[t["function"]["name"] for t in k["tools"]] for k in gia.kw]
+    assert co[3] == ["tinh"] and gia.kw[3]["messages"][-1]["content"] == lt.EP_LAP and "shell" in co[2] and co[4] == ["tinh"] and "shell" in co[5]
+    assert log.kq[3] == log.kq[4] == lt.EP_LAP != log.kq[5]
+    assert lam([("tinh", "{hỏng")], bao("bat_thuong"), quy_dinh=QD)[2].kq[0].startswith("Error (tinh)")
 
 
 if __name__ == "__main__":

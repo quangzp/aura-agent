@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import verify
-from . import huong_dan
+from . import huong_dan, lap_tinh
 from ..context import compact_history
 from ..errors import ErrorTracker
 from ..llm import create_completion
@@ -388,20 +388,30 @@ async def lam_buoc(
     huong_dan_web = await _nap_web(environment, deadline) if web else ""
     (ds_tep, bang), thu_vien = await _liet_ke(environment, deadline), await _nap_thu_vien(environment, deadline)
 
+    # Nhiều quy định thì script tính phải theo kiểu ghi sổ (lap_tinh.py).
+    ve = lap_tinh.cac_ve(mem) if thu_vien and buoc.tep and (tron_bai or buoc.loai == "tinh") else {}
+    lap_truoc = lap_tinh.can_lap(ve)
+
     def rut(chu: str) -> str:
-        return _rut_bang_tra(chu, bang) if bang and thu_vien else chu
+        chu = _rut_bang_tra(chu, bang) if bang and thu_vien else chu
+        return lap_tinh.danh_so(chu, ve) if lap_truoc and chu.startswith("#") else chu
 
     theo_tep = "".join(f"\n\n{x}" for x in huong_dan.chon(de, [n.ten for n in mem.nguon.values() if n.ten.startswith("/app/")]))
     goi = await mem.chon_goi(ca_bai=tron_bai, rut=rut, can_biet=buoc.can_biet, can_du_lieu=ma_can(mem, plan, buoc), client=client, pool=pool, model=model_chon, deadline=deadline, trajectory=trajectory)
-    cong_cu = [*CONG_CU, *(CONG_CU_NHO if goi.chua_dua else []), BAO_CAO]
+    cong_cu = [*CONG_CU, *([lap_tinh.CONG_CU] if lap_truoc else []), *(CONG_CU_NHO if goi.chua_dua else []), BAO_CAO]
     co = {t["function"]["name"] for t in cong_cu}
-    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG + theo_tep + huong_dan_web}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien, (LUAT_WEB[buoc.loai] if plan.sua_phan_mem else LUAT_TRA_CUU) if web else "", lam_lai, tron_bai)}]
+    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG + (lap_tinh.HUONG_DAN if lap_truoc else "") + theo_tep + huong_dan_web}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien, (LUAT_WEB[buoc.loai] if plan.sua_phan_mem else LUAT_TRA_CUU) if web else "", lam_lai, tron_bai)}]
     de_buoc = _de_cua_buoc(de, mem, buoc)
     loi_lap = ErrorTracker()
     doc_cache: dict[tuple[str, int], str] = {}
     doc_counts: dict[str, int] = {}
     da_soi: list[Any] = []
     lap = nhac_loi = da_lam = nhac_gio = False
+    da_lap = da_chan = False
+    so_ep = 0
+
+    def con_gio() -> bool:
+        return luot < tran_luot - LUOT_CHOT and deadline - time.monotonic() > 2 * GIAY_CHOT
     # Bài có phần mềm chia nhiều bước, mỗi bước chỉ cần dữ liệu trong gói nên không kèm mọi tệp.
     da_doc_kem = web
     truoc: Any = None
@@ -409,12 +419,15 @@ async def lam_buoc(
 
     async def nhan(args: dict[str, Any]) -> tuple[str, BaoCao | None]:
         """Kiểm lời báo cáo; trả lời lại model nếu chưa nhận."""
-        nonlocal nhac_loi
+        nonlocal nhac_loi, da_chan
         if args.get("trang_thai") not in TRANG_THAI or not str(args.get("ket_qua") or "").strip():
             return f"Error (bao_cao): cần `trang_thai` ({' | '.join(TRANG_THAI)}) và `ket_qua`.", None
         bc = BaoCao(buoc.id, args["trang_thai"], str(args["ket_qua"]).strip(), *(_chuoi(args.get(k)) for k in ("bang_chung", "gia_dinh_sai", "phat_hien_moi")), luot=luot)
         if bc.trang_thai != "xong":
             return "Đã nhận báo cáo.", bc
+        if lap_truoc and not da_lap and not da_chan and con_gio():
+            da_chan = True
+            return lap_tinh.CHUA_LAP, None
         tep = await _xem_tep(environment, buoc.tep, deadline)
         loi = _loi_tep(buoc, tep or {}) if tep is not None else []
         loi += [x for x in await verify.check(environment, dau_vao, de_buoc, deadline) if not any(p in x for p in buoc.tep if tep and tep.get(p) is None)]
@@ -426,7 +439,7 @@ async def lam_buoc(
         # Dữ liệu vừa tải về thì không có gì để soi bằng mắt.
         if ban and buoc.loai != "doc" and ban not in da_soi and len(da_soi) < TRAN_SOI and not het:
             da_soi.append(ban)
-            return SOI.format(tep="\n\n".join(f"--- {p}{f' ({tep[p]['so']} mục)' if tep[p]['so'] is not None else ''}\n{truncate_text(tep[p]['chu'], TRAN_CHU_TEP)}" for p in ban)), None
+            return SOI.format(tep="\n\n".join(f"--- {p}{f' ({tep[p]['so']} mục)' if tep[p]['so'] is not None else ''}\n{truncate_text(tep[p]['chu'], TRAN_CHU_TEP)}" for p in ban)) + (lap_tinh.SOI_THEM if da_lap else ""), None
         bc.loi_kiem = loi
         # Thiếu tệp hoặc tệp rỗng thì chắc chắn chưa xong, dù model nói gì.
         if tep is not None and any(not (tep.get(p) or {}).get("byte") for p in buoc.tep):
@@ -434,7 +447,7 @@ async def lam_buoc(
         return "Đã nhận báo cáo.", bc
 
     async def mot_cong_cu(ten: str, tho: str) -> tuple[Any, BaoCao | None]:
-        nonlocal da_doc_kem
+        nonlocal da_doc_kem, da_lap, da_chan
         if ten in ("bao_cao", "nho_tim", "nho_xem") and ten in co:
             try:
                 args = json.loads(tho or "{}")
@@ -449,6 +462,22 @@ async def lam_buoc(
             return f"Error: không có công cụ {ten!r}; chỉ dùng {', '.join(sorted(co))}.", None
         if web and buoc.loai != "ghi" and "gui.py" in tho:
             return CHAN_GUI, None
+        if ten == "tinh":
+            try:
+                args = json.loads(tho or "{}")
+                assert isinstance(args["script"], str) and args["script"].strip()
+            except Exception:
+                return "Error (tinh): cần JSON có `script` là toàn bộ script Python.", None
+            ra, _ = await execute_tool("write_file", json.dumps({"path": lap_tinh.SCRIPT, "content": args["script"]}), environment, deadline)
+            if ra.startswith("Error"):
+                return ra, None
+            ra, _ = await execute_tool("shell", json.dumps({"command": f"python3 {lap_tinh.SCRIPT}", "timeout_sec": 120}), environment, deadline)
+            da_lap = True
+            return ra + lap_tinh.nhan_xet(lap_tinh.con_sot(args["script"], ve, goi.ma)), None
+        # Chỉ chặn một lần, để model không kẹt nếu nó có lý do làm khác.
+        if lap_truoc and not da_lap and not da_chan and con_gio() and ten in ("shell", "write_file") and any(p in tho for p in (*buoc.tep, lap_tinh.SCRIPT)) and ("python" in tho or "import " in tho):
+            da_chan = True
+            return lap_tinh.CHUA_LAP, None
         # Model hay dùng read_document cho cả tệp chữ.
         if ten == "read_document" and (m := re.search(r'"path"\s*:\s*"([^"]+\.(?:csv|txt|md|json|xlsx|docx))"', tho)):
             ten, tho = "read_file", json.dumps({"path": m[1]})
@@ -465,6 +494,11 @@ async def lam_buoc(
     while luot < tran_luot and deadline - time.monotonic() > 5:
         luot += 1
         duoc = co if luot <= tran_luot - LUOT_CHOT else _LUC_CHOT if luot < tran_luot else ("bao_cao",)
+        if lap_truoc and not da_lap and so_ep < lap_tinh.TRAN_EP and luot > (lap_tinh.LUOT_XEM_WEB if web else lap_tinh.LUOT_XEM) and con_gio():
+            so_ep += 1
+            duoc = ("tinh",)
+            if so_ep == 1:
+                tin.append({"role": "user", "content": lap_tinh.EP_LAP})
         if luot == tran_luot - LUOT_CHOT + 1:
             nhac = CHOT.format(n=LUOT_CHOT)
             if tin[-1]["role"] == "user":
@@ -494,7 +528,8 @@ async def lam_buoc(
         ra_het: list[Any] = []
         bao_cao: BaoCao | None = None
         for i, ten, tho in goi_ham:
-            ra, bc = await mot_cong_cu(ten, tho)
+            # Model hay gọi lại công cụ cũ dù lượt này không đưa.
+            ra, bc = (lap_tinh.EP_LAP, None) if duoc == ("tinh",) and ten != "tinh" else await mot_cong_cu(ten, tho)
             bao_cao = bao_cao or bc
             ra_het.append(ra)
             tin.append({"role": "tool", "tool_call_id": i, "content": ra})
@@ -504,8 +539,8 @@ async def lam_buoc(
             lap = nay == truoc
             truoc = nay
             them = "\n[Bạn vừa lặp lại y hệt lệnh trước và nhận cùng kết quả. Hãy đổi cách làm.]" if lap else loi_lap.add([(a, r) for (_, _, a), r in zip(goi_ham, ra_het)])
-            da_lam = da_lam or any(t == "write_file" or (t == "shell" and "python" in a and "doc.py" not in a) for _, t, a in goi_ham)
-            if not them and not da_lam and buoc.loai != "doc" and buoc.tep and luot == LUOT_DOC:
+            da_lam = da_lam or any(t in ("write_file", "tinh") or (t == "shell" and "python" in a and "doc.py" not in a) for _, t, a in goi_ham)
+            if not them and not da_lam and not lap_truoc and buoc.loai != "doc" and buoc.tep and luot == LUOT_DOC:
                 them = CHI_DOC
             if them and isinstance(tin[-1]["content"], str):
                 tin[-1]["content"] += them
