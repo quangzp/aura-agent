@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
 sys.dont_write_bytecode = True
 sys.stdout.reconfigure(encoding="utf-8")
 
-from harness.bon_don_vi import memory as mm, thuc_thi as tt
+from harness.bon_don_vi import huong_dan as hd, memory as mm, thuc_thi as tt
 from harness.bon_don_vi.plan import Buoc, Plan
 from harness.llm import ModelPool
 
@@ -69,9 +69,11 @@ def bao(tt_="xong", **kw):
     return [("bao_cao", {"trang_thai": tt_, "ket_qua": "đã ghi", **kw})]
 
 
-def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, **kw):
+def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, them_tep="", **kw):
     mem = mm.Memory()
     n = mem.them_nguon("quy_che.pdf", "pdf")
+    if them_tep:
+        mem.them_nguon(them_tep, "bảng")
     mem.them_muc("quy_dinh", n.ma, "điều kiện duyệt", "QUY ĐỊNH DUYỆT")
     if lon:
         mem.them_muc("du_lieu", n.ma, "bảng lương", "An " * 5000)
@@ -194,6 +196,20 @@ def test_kich_ban_xem_tep():
         r = subprocess.run([sys.executable, "-X", "utf8", "-", json.dumps(p)], input=tt._XEM_TEP, capture_output=True, encoding="utf-8")
         kq = json.loads(r.stdout)
     assert kq[p[0]]["so"] == 2 and "Bình" in kq[p[0]]["chu"] and kq[p[1]]["so"] == 0 and kq[p[2]] is None and kq[p[3]]["so"] == 1 and "x.txt (3 byte)" in kq[p[3]]["chu"]
+
+
+def test_huong_dan_theo_tep():
+    f = lambda de, *tep: [x.split("\n")[0][3:] for x in hd.chon(de, tep)]
+    assert f("Ghi /app/output/a.json", "/app/a.csv") == []
+    assert f("", "/app/a.XLSX", "/app/b.pdf", "/app/c.jpg") == ["Bảng tính", "Tài liệu PDF", "Ảnh"]
+    # Tệp kết quả và tệp trên web chỉ có trong lời đề.
+    assert f("Ghi vào bao_cao.xlsx.") == ["Bảng tính"] and f("", *(f"/app/{i}.txt" for i in range(8))) == ["Nhiều tệp"]
+    # Chỉ được nhắc công cụ mà đơn vị này có.
+    ca = "\n".join((hd.BANG_TINH, hd.PDF, hd.ANH, hd.NHIEU))
+    assert "`note`" not in ca and "finish" not in ca and all(x in tt.THU_VIEN for x in ("sua_xlsx", "doi_tien", "doi_ngay", "doc_xlsx", "vung"))
+    # Vào lời hệ thống khi bài có loại tệp đó, không có thì thôi.
+    assert "## Bảng tính" not in lam(bao("bat_thuong"))[1].kw[0]["messages"][0]["content"]
+    assert "## Bảng tính" in lam(bao("bat_thuong"), them_tep="/app/files/a.xlsx")[1].kw[0]["messages"][0]["content"]
 
 
 if __name__ == "__main__":

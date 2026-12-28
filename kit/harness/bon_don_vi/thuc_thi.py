@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import verify
+from . import huong_dan
 from ..context import compact_history
 from ..errors import ErrorTracker
 from ..llm import create_completion
@@ -390,10 +391,11 @@ async def lam_buoc(
     def rut(chu: str) -> str:
         return _rut_bang_tra(chu, bang) if bang and thu_vien else chu
 
+    theo_tep = "".join(f"\n\n{x}" for x in huong_dan.chon(de, [n.ten for n in mem.nguon.values() if n.ten.startswith("/app/")]))
     goi = await mem.chon_goi(ca_bai=tron_bai, rut=rut, can_biet=buoc.can_biet, can_du_lieu=ma_can(mem, plan, buoc), client=client, pool=pool, model=model_chon, deadline=deadline, trajectory=trajectory)
     cong_cu = [*CONG_CU, *(CONG_CU_NHO if goi.chua_dua else []), BAO_CAO]
     co = {t["function"]["name"] for t in cong_cu}
-    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG + huong_dan_web}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien, (LUAT_WEB[buoc.loai] if plan.sua_phan_mem else LUAT_TRA_CUU) if web else "", lam_lai, tron_bai)}]
+    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG + theo_tep + huong_dan_web}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien, (LUAT_WEB[buoc.loai] if plan.sua_phan_mem else LUAT_TRA_CUU) if web else "", lam_lai, tron_bai)}]
     de_buoc = _de_cua_buoc(de, mem, buoc)
     loi_lap = ErrorTracker()
     doc_cache: dict[tuple[str, int], str] = {}

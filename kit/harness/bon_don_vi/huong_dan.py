@@ -1,0 +1,42 @@
+"""Hướng dẫn dùng công cụ theo loại tệp của bài. Code chọn, chỉ nạp phần cần, không tốn lượt gọi model.
+
+Khác `ky_nang/` của luồng một vòng lặp: ở đây chữ PDF, bảng tra đã tách sẵn, đã có thư viện `co_ban` và không có `note`.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+# Từ chừng này tệp trở lên thì đọc từng tệp là quá tốn lượt.
+NHIEU_TEP = 8
+_ANH = {"png", "jpg", "jpeg"}
+
+BANG_TINH = """## Bảng tính
+- `python3 /tmp/cong_cu/doc.py TỆP` hiện mọi sheet kể cả sheet ẩn, ô gộp, công thức, ghi chú, dòng ẩn, chữ gạch ngang. Xem hết các sheet trước khi tính: ghi chú, lịch sử sửa hay sheet phụ có thể đổi cách tính.
+- Tiêu đề không phải lúc nào cũng ở dòng 1: nhìn bằng `doc.py` rồi truyền `vung` cho `doc_xlsx`, bắt đầu từ đúng dòng tiêu đề. Vùng ô gộp chỉ có giá trị ở ô trên cùng bên trái.
+- Số và ngày có thể lưu dạng chữ: đổi bằng `doi_tien`, `doi_ngay`; giá trị không đổi được thì in ra, không bỏ qua.
+- Sửa tệp có sẵn thì dùng `sua_xlsx`, chỉ đổi đúng ô cần đổi. Không chuyển qua CSV hay LibreOffice rồi nộp bản chuyển.
+- Muốn biết công thức vừa ghi ra bao nhiêu: `soffice --headless --convert-to xlsx --outdir /tmp/tinh TỆP` rồi đọc bản trong /tmp/tinh; bản này chỉ để xem."""
+
+PDF = """## Tài liệu PDF
+- PDF có chữ thì đã tách sẵn ra /tmp/chu, script đọc ở đó. Bản scan thì dùng `read_document`, nhiều tệp thì đưa cả thư mục.
+- Đọc đủ các trang và phụ lục đề nhắc tới. Có nhiều phiên bản của một quy định thì xem ngày hiệu lực và bản nào thay bản nào.
+- Trang scan có chỗ khó đọc thì xuất ảnh lớn hơn rồi xem bằng `view_image`: `pdftoppm -r 200 -png -f 3 -l 3 TỆP /tmp/trang` (ở đây là trang 3)."""
+
+ANH = """## Ảnh
+- Ảnh PNG, JPEG chỉ xem bằng `view_image`, không dùng `read_document`. Chữ nhỏ hoặc mờ thì cắt và phóng to bằng `convert` rồi xem lại.
+- Chữ chép từ ảnh trong phần dữ liệu có thể sai. Số, mã, tên dùng để ra kết quả thì tự nhìn lại ảnh, đọc rõ từng ký tự; số tiền bằng số và bằng chữ phải khớp nhau. Không đoán chỗ không đọc được."""
+
+NHIEU = """## Nhiều tệp
+- Xử lý cả loạt bằng một script, không mở từng tệp. Cần đọc cả thư mục thì `python3 /tmp/cong_cu/doc.py THƯ_MỤC`, chữ từng tệp được lưu trong /tmp/doc_chu.
+- Tên tệp không cho biết nội dung: phân loại theo nội dung. Làm xong đếm lại số tệp nguồn và số tệp kết quả."""
+
+
+def chon(de: str, tep: Iterable[str]) -> list[str]:
+    """Các đoạn hướng dẫn hợp với bài. `tep`: tệp đầu vào có trong container; tệp kết quả hay tệp trên web thì lấy theo lời đề."""
+    tep = list(tep)
+    duoi = {p.rsplit(".", 1)[-1].lower() for p in tep if "." in p.rsplit("/", 1)[-1]}
+    duoi |= {d.lower() for d in re.findall(r"\.(xlsx|pdf|png|jpe?g)\b", de, re.I)}
+    return [
+        doan for doan, can in ((BANG_TINH, "xlsx" in duoi), (PDF, "pdf" in duoi), (ANH, bool(duoi & _ANH)), (NHIEU, len(tep) >= NHIEU_TEP)) if can
+    ]
