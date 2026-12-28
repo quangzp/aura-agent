@@ -220,29 +220,31 @@ QD = "Điều 3. Tiền hoàn. Trừ vào kỳ của đơn nếu lập trước 
 def test_lap_tinh():
     v = lt.tach_ve(QD)
     assert len(v) == 6 and v[0].startswith("Điều 3. Tiền hoàn. Trừ vào kỳ") and v[1] == "lập sau thì trừ vào tháng lập phiếu."
-    ve = {"#Q02": v, "#Q03": ["một vế"], "#Q04": ["x", "y"]}
-    sot = lambda chu: [x.split(":")[0] for x in lt.con_sot(chu, ve, list(ve))]
-    assert sot("# #Q02.1-4 rồi Q02.5, #Q02.6\n# #Q03: lý do") == ["#Q04.1", "#Q04.2"]
-    # Mã không kèm số là cả mục.
-    assert sot("#Q02.1,2,3 và #Q04 #Q03.1") == ["#Q02.4", "#Q02.5", "#Q02.6"]
     assert lt.tach_ve("a   b   c\nd   e   f") == []
     # Ít quy định thì không bắt lập.
     assert "tinh" not in [t["function"]["name"] for t in lam(bao("bat_thuong"))[1].kw[0]["tools"]]
-    tinh = [("tinh", {"script": "print(1)  # #Q02.1, #Q02.2"})]
+    tinh = [("tinh", {"script": f"so.append(1); ghi_json('{RA}', 1)  # #Q02.1, #Q02.2"})]
     env = Env()
     env.tep[RA] = "[1,2]"
-    ghi = [("shell", {"command": f"python3 -c 'open(\"{RA}\")'"})]
-    bc, gia, log, _ = lam(ghi, tinh, bao(), bao(), quy_dinh=QD, env=env, giay=200)
+    ghi = [("shell", {"command": f"python3 -c 'import json; json.dump([1], open(\"{RA}\", \"w\"))'"})]
+    xem = [("shell", {"command": f"python3 -c 'import json; print(json.load(open(\"{RA}\")))'"})]
+    bc, gia, log, _ = lam(ghi, tinh, bao(), bao(), quy_dinh=QD, env=env, giay=200, model_so="x/v-pro")
+    assert [k["model"] for k in gia.kw] == ["x/v-swift", "x/v-pro", "x/v-swift", "x/v-swift"]
     n = gia.kw[0]["messages"]
-    assert "Ghi sổ trước" in n[0]["content"] and "[2] lập sau thì trừ" in n[1]["content"]
-    # Ghi kết quả khi chưa gọi `tinh` thì bị chặn một lần; chạy xong thì báo vế còn sót.
-    assert log.kq[0] == lt.CHUA_LAP and "chạy xong" in log.kq[1] and "#Q02.3" in log.kq[1] and "#Q02.2:" not in log.kq[1]
+    assert "Ghi sổ trước" in n[0]["content"]
+    # Script ghi kết quả mà không có sổ thì bị trả lại, dù qua công cụ nào; lời trả lại kèm cách làm và các vế.
+    assert log.kq[0].startswith(lt.CHUA_LAP) and lt.BA_PHAN in log.kq[0] and "#Q02.6" in log.kq[0] and log.kq[1].endswith(lt.XONG)
     assert "Đối chiếu thêm" in log.kq[2] and bc.trang_thai == "xong"
+    log = lam(tinh, ghi, xem, bao("bat_thuong"), quy_dinh=QD, giay=200)[2]
+    assert log.kq[1].startswith(lt.CHUA_LAP) and not log.kq[2].startswith(lt.CHUA_LAP)
     # Xem mãi mà chưa lập thì có hai lượt chỉ còn `tinh`, gọi thứ khác không được chạy.
     _, gia, log, _ = lam(sh("a"), sh("b"), sh("c"), sh("d"), sh("e"), sh("f"), bao("bat_thuong"), quy_dinh=QD, giay=200)
     co = [[t["function"]["name"] for t in k["tools"]] for k in gia.kw]
-    assert co[3] == ["tinh"] and gia.kw[3]["messages"][-1]["content"] == lt.EP_LAP and "shell" in co[2] and co[4] == ["tinh"] and "shell" in co[5]
+    assert co[3] == ["tinh"] and any(str(m["content"]).startswith(lt.EP_LAP) for m in gia.kw[3]["messages"]) and "shell" in co[2] and co[4] == ["tinh"] and "shell" in co[5]
     assert log.kq[3] == log.kq[4] == lt.EP_LAP != log.kq[5]
+    # Dùng `tinh` chỉ để xem dữ liệu thì chưa tính là đã làm.
+    log = lam([("tinh", {"script": "print(1)"})], ghi, bao("bat_thuong"), quy_dinh=QD, giay=200)[2]
+    assert lt.MOI_XEM in log.kq[0] and log.kq[1].startswith(lt.CHUA_LAP)
     assert lam([("tinh", "{hỏng")], bao("bat_thuong"), quy_dinh=QD)[2].kq[0].startswith("Error (tinh)")
 
 

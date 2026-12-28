@@ -76,7 +76,7 @@ class DieuPhoi:
 
     async def _thuc_thi(self, buoc: Buoc, han: float, **kw: Any) -> BaoCao:
         bc = await thuc_thi.lam_buoc(
-            self.mem, self.plan, buoc, de=self.de, environment=self.environment, model=self.model, dau_vao=self.dau_vao, goc_gio=self.bat_dau, **self._chung(han), **kw,
+            self.mem, self.plan, buoc, de=self.de, environment=self.environment, model=self.model, model_so=self.model_manh, dau_vao=self.dau_vao, goc_gio=self.bat_dau, **self._chung(han), **kw,
         )
         self.bao_cao.append(bc)
         return bc

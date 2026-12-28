@@ -68,7 +68,7 @@ def _cot(i):
     return ten
 
 
-def doc_csv(tep, bang=None, ma="utf-8-sig", ngan=",", tieu_de=True):
+def doc_csv(tep, bang=None, ma="utf-8-sig", ngan=None, tieu_de=True):
     """Danh sách dict, mọi giá trị là chuỗi nguyên văn. Thêm `_tep`, `_dong` (số dòng trong tệp, dòng đầu = 1), `_loi`.
 
     `bang` là bảng mã cho giai_ma: dict hoặc tên bảng. `_loi` là "" nếu dòng ổn, không thì nói ô nào hỏng byte hoặc lệch số ô.
@@ -82,7 +82,7 @@ def doc_csv(tep, bang=None, ma="utf-8-sig", ngan=",", tieu_de=True):
             chu = data.decode(ma)
         except UnicodeDecodeError as e:
             raise ValueError(f"{tep} không phải {ma} (byte {data[e.start]:02x} ở vị trí {e.start}): truyền bang= hoặc ma=") from None
-    doc = csv.reader(io.StringIO(chu, newline=""), delimiter=ngan)
+    doc = csv.reader(io.StringIO(chu, newline=""), delimiter=ngan or ("\t" if str(tep).lower().endswith(".tsv") else ","))
     ten, ra, truoc = None, [], 0
     for o in doc:
         dong, truoc = truoc + 1, doc.line_num
@@ -176,6 +176,24 @@ def doc_trang(url, het=False):
         dung = len(dau) > 1 and all(dau) and len(set(dau)) == len(dau) and all(len(x) == len(dau) for x in h)
         ra["bang"].append([dict(zip(dau, x)) for x in h[1:]] if dung else h)
     return ra
+
+
+def doc_nhieu_trang(urls):
+    """[doc_trang(u) for u in urls] nhưng tải song song, giữ đúng thứ tự. Có trang lỗi thì ValueError, không trả thiếu."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def mot(u):
+        try:
+            return doc_trang(u), None
+        except (ValueError, OSError) as e:
+            return None, f"{u}: {e}"
+
+    urls = list(urls)
+    with ThreadPoolExecutor(8) as p:
+        ra = list(p.map(mot, urls))
+    if hong := [e for _, e in ra if e]:
+        raise ValueError(f"{len(hong)}/{len(urls)} trang lỗi, ví dụ {hong[:3]}")
+    return [x for x, _ in ra]
 
 
 def doi_ngay(x, thu_tu="dmy"):

@@ -115,6 +115,9 @@ def test_doc_trang():
         assert d["bang"] == [[{"Mã": "D1", "Ngày giao": ""}]] and "Phí: 15.000 ₫" in d["chu"] and ("D1", "http://x/a/1") in d["link"], d
         assert [x["Mã"] for x in cb.doc_trang("http://x/a", het=True)["bang"][0]] == ["D1", "D2"]
         assert cb.doc_trang("http://x/j")["json"] == {"total": 2} and "404" in loi(cb.doc_trang, "http://x/hong")
+        n = cb.doc_nhieu_trang(["http://x/j", "http://x/a"] * 9)
+        assert len(n) == 18 and n[2]["json"] == {"total": 2} and n[3]["url"] == "http://x/a"
+        assert "1/2 trang lỗi" in loi(cb.doc_nhieu_trang, ["http://x/a", "http://x/hong"])
         assert cb.doc_trang("http://x/lech")["bang"] == [[["A"], ["1", "2"]]]
     finally:
         trang.tai = cu
