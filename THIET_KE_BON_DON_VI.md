@@ -238,6 +238,8 @@ Thiếu thì thực thi tự tra bằng `nho_xem(mã)`, `nho_tim(từ khóa)`. �
 
 Ở bài web và màn hình, phần lớn dữ liệu chưa đọc được lúc đầu. Map ghi nguồn đó là `CHƯA ĐỌC`; bước 1 là thu thập (`doc`), sau đó plan được xét một lần khi đã có dữ liệu thật.
 
+Riêng bài tra cứu số liệu trên web (mục 7.2) thì **code tự tải**, không nhờ model mò trang: đi theo liên kết (chỉ GET, tránh trang thoát, xóa, duyệt), lấy đủ các trang của danh sách và mọi trang chi tiết, gom thành vài tập phẳng. Cả cột cùng một dạng thì mới đổi ra số hoặc ngày. Tập chỉ lặp lại tập khác thì bỏ, kẻo cộng hai lần. Memory giữ mô tả từng tập: cột, kiểu, giá trị, chỗ trống, cột nào tra sang tập nào, vài dòng mẫu. Trang dựng bằng JavaScript thì chưa tải được.
+
 ## 7. Đơn vị suy luận
 
 | Yêu cầu | Khi nào | Trả về |
@@ -266,13 +268,30 @@ Thiếu thì thực thi tự tra bằng `nho_xem(mã)`, `nho_tim(từ khóa)`. �
 - Câu trả lời theo mẫu ngắn: quyết định, căn cứ (mã quy định), việc phải làm. Không yêu cầu trình bày dài.
 - Bước `ghi` không hoàn tác được thì không để `bo_qua`, trừ khi quyết định đã có sẵn từ bước trước.
 
+### 7.2. Bài tính số liệu: suy luận viết quy tắc, code áp
+
+```mermaid
+flowchart LR
+    A["Code tải mọi bảng<br/>của web vào memory"] --> B["v-pro viết 2 hàm<br/>ghi_so, tra_so (1 request)"]
+    B --> C["Code chạy trên<br/>mọi mục, kiểm sổ"]
+    C -- "chưa đạt, tối đa 2 lần" --> B
+    C -- "đạt" --> D(["Code ghi tệp kết quả"])
+    A -. "không tải đủ" .-> E["Thực thi làm như thường"]
+    C -. "vẫn hỏng" .-> E
+```
+
+- Dùng khi bài chỉ tra cứu trên web, gọn trong một bước `tinh` và có nhiều quy định.
+- Model **không chọn mục nào thuộc kỳ nào**; nó viết quy tắc cho một mục bất kỳ, code áp lên tất cả. `ghi_so` thấy dữ liệu mà không được nhắc tới câu hỏi; `tra_so` thấy câu hỏi mà không có dữ liệu gốc. Nhờ vậy không thể lọc tập này theo kỳ của tập kia rồi sót mục được chuyển kỳ.
+- Code kiểm: sổ đúng dạng, mọi tập đều có dòng sổ, trừ tập chỉ để tra cứu hoặc đã khai lý do không dùng. Code không biết quy tắc đúng hay sai về nghĩa.
+- `v-pro` hết hạn mức thì chờ, lâu quá mới nhờ `v-flash`. Không dùng `v-swift`.
+
 ## 8. Đơn vị thực thi
 
 - Mỗi bước là một hội thoại mới: đề bài (để biết dạng kết quả), gói dữ liệu, chỉ dẫn nếu có, và công cụ `shell`, `write_file`, `view_image`, `read_document`, `bao_cao`; bài màn hình thêm `screen`. Chỉ có `nho_tim`, `nho_xem` khi gói chưa đưa hết memory.
 - **Mặc định thực thi tự áp quy định.** Đơn vị suy luận chỉ được gọi khi bước hỏng (`PHAN_TICH`), rồi thực thi làm lại một lần. Bật `HARNESS_SUY_LUAN=1` thì có thêm `GIAI_BUOC` trước mỗi bước.
 - Việc cơ học mà code làm chắc chắn được thì không để model làm: liệt kê tệp, tách chữ PDF, tách bảng `khóa = giá trị`. Bảng không chắc đủ cặp thì bỏ, vì bảng thiếu hại hơn không có. Bảng đã tách thì script lấy từ tệp, không in lại trong context.
 - Script của model gọi thư viện `co_ban`: đọc, đổi kiểu, làm tròn, ghi tệp. Bài web có thêm hàm tải trang ra sẵn bảng, để model khỏi tự tách HTML. Thư viện chỉ có hàm mà kết quả đoán trước được; gặp giá trị không rõ thì báo lỗi, không tự chọn. Việc phải suy nghĩ (chọn bảng mã, hiểu ghi chú, áp quy định) vẫn do model viết. Là thư viện chứ không phải công cụ rời, vì mỗi lần gọi công cụ tốn một lượt.
-- **Bài nhiều quy định thì tính theo kiểu ghi sổ**, qua công cụ `tinh`: một lượt gọi, một script, nhưng phải đi đúng thứ tự. (1) Ghi sổ: đi qua mọi mục của mọi tập, mỗi mục tự ghi nó thuộc kỳ nào, của ai, cộng hay trừ bao nhiêu, khi chưa biết đề hỏi gì. (2) Tra sổ: mỗi câu chỉ lọc sổ. (3) In số dòng đã dùng rồi ghi tệp. Viết thẳng thì model lọc tập này theo kỳ của tập kia, nên sót mục được quy định chuyển từ kỳ khác sang. Script ghi kết quả mà không có sổ thì bị trả lại, kèm cách làm và nguyên văn các vế quy định để chúng nằm sát lúc viết; lượt viết sổ đó giao cho `v-pro`. Bài ít quy định hoặc phải sửa phần mềm thì không bật.
+- **Bài tệp nhiều quy định, và bài web mà mục 7.2 không làm được, vẫn ghi sổ trước, tra sổ sau**, qua công cụ `tinh`: một script, cùng cách nghĩ như mục 7.2 nhưng do thực thi tự viết. Script ghi kết quả mà không có sổ thì bị trả lại, kèm nguyên văn các vế quy định; lượt viết lại giao cho `v-pro`. Bài ít quy định hoặc phải sửa phần mềm thì không bật.
 - **Hướng dẫn dùng công cụ theo loại tệp** (bảng tính, PDF, ảnh, nhiều tệp, web): code nhìn loại tệp của bài rồi chỉ nạp phần cần, không tốn lượt gọi model. Chỉ nói cách dùng công cụ, không nói cách giải bài.
 - `v-swift` hay mở mỗi tệp một lượt dù đã có nội dung, nên lần đầu nó mở một tệp thì kèm luôn mọi tệp chữ nhỏ.
 - Chưa tin lời báo "xong": code kiểm tệp trước, rồi model phải nhìn lại đúng nội dung cuối cùng của tệp. Sửa tệp thì phải nhìn lại.
@@ -321,6 +340,8 @@ Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v
 | `thuc_thi.py` | vòng gọi công cụ trong một bước |
 | `huong_dan.py` | hướng dẫn dùng công cụ theo loại tệp |
 | `lap_tinh.py` | công cụ `tinh`: ghi sổ rồi tra sổ |
+| `quy_tac.py` | luồng ở mục 7.2 |
+| `../cong_cu/thu_web.py`, `ap_quy_tac.py` | chạy trong container: tải mọi bảng của web; chạy hai hàm quy tắc và kiểm sổ |
 | `../cong_cu/co_ban.py` | thư viện cho script của model trong container |
 
 Dùng lại `llm.py` (thử lại, đổi model), `tools.py`, `documents.py`, `screen.py`, `verify.py`, `trajectory.py`. Mọi request của cả bốn đơn vị phải có trong `trajectory.json`.

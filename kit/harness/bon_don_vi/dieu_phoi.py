@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .. import verify
-from . import plan as pl, suy_luan, thuc_thi
+from . import plan as pl, quy_tac, suy_luan, thuc_thi
 from .memory import dung_memory
 from .plan import Buoc, Plan
 
@@ -81,12 +81,29 @@ class DieuPhoi:
         self.bao_cao.append(bc)
         return bc
 
+    async def _quy_tac(self, buoc: Buoc, han: float) -> BaoCao | None:
+        """Bài tính số liệu trên web: suy luận viết quy tắc, code áp. None thì làm theo cách thường, với dữ liệu đã tải (nếu tải được)."""
+        if self.model_manh is None or not quy_tac.hop(self.mem, self.plan, buoc):
+            return None
+        ra = await quy_tac.lam(
+            self.mem, buoc, de=self.de, environment=self.environment, client=self.client, pool=self.pool, model=[self.model_manh, self.model_nhanh],
+            trajectory=self.trajectory, deadline=han, dau_vao=self.dau_vao, goc_gio=self.bat_dau,
+        )
+        if ra is None:
+            return None
+        bc = thuc_thi.BaoCao(buoc.id, "xong", ra[-2000:], luot=1)
+        self.mem.them_ket_qua(buoc.id, f"Kết quả {buoc.id}: {buoc.muc_tieu[:80]}", ra[-2000:])
+        self.bao_cao.append(bc)
+        return bc
+
     async def lam_buoc(self, buoc: Buoc, con_sau: int) -> tuple[BaoCao, int]:
         """Làm một bước, hỏng thì phân tích rồi làm lại một lần. Trả về báo cáo cuối và số lần đã làm."""
         # Bước cuối được dùng hết giờ còn lại: thao tác dở dang thì hại hơn là không còn giờ kiểm.
         han = self.han(HAN_CHOT - CHUA_MOI_BUOC * (con_sau - 1) if con_sau else HAN_BUOC_CUOI)
         # Bước trước lố giờ thì bước này vẫn được một khoảng ngắn.
         han = min(max(han, time.monotonic() + CHUA_MOI_BUOC), self.han(HAN_CHUNG))
+        if (bc := await self._quy_tac(buoc, han)) is not None:
+            return bc, 1
         chi_dan = await self._chi_dan(buoc, han)
         lam_lai = ""
         for lan in range(1, TRAN_LAM + 1):
