@@ -112,7 +112,7 @@ def test_thu_vien():
     sys.path.insert(0, str(tt._CO_BAN.parent))
     import co_ban
     ham = {k: v for k, v in vars(co_ban).items() if inspect.isfunction(v) and not k.startswith("_")}
-    assert set(re.findall(r"\b([a-z_]+)\(", tt.THU_VIEN)) == set(ham)
+    assert set(re.findall(r"\b([a-z_]+)\(", tt.THU_VIEN + tt.THU_VIEN_WEB)) == set(ham)
     for ten, ts in re.findall(r"\b([a-z_]+)\(([^)]*=[^)]*)\)", tt.THU_VIEN):
         assert set(re.findall(r"(\w+)=", ts)) <= set(inspect.signature(ham[ten]).parameters), ten
 

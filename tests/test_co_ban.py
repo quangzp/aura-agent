@@ -99,6 +99,27 @@ def test_xlsx(d):
     assert openpyxl.load_workbook(p)["Sổ"]["B3"].value is None
 
 
+def test_doc_trang():
+    import trang
+    kho = {
+        "http://x/a": (200, "text/html", '<h1>Đơn</h1><p>Phí: 15.000 ₫</p><table><tr><th>Mã</th><th>Ngày giao</th></tr><tr><td><a href="/a/1">D1</a></td><td></td></tr></table><a href="/a?trang=2">2</a>'),
+        "http://x/a?trang=2": (200, "text/html", "<table><tr><th>Mã</th><th>Ngày giao</th></tr><tr><td>D2</td><td>2026-01-02</td></tr></table>"),
+        "http://x/j": (200, "application/json", '{"total": 2}'),
+        "http://x/hong": (404, "text/html", "không có"),
+        "http://x/lech": (200, "text/html", "<table><tr><td>A</td></tr><tr><td>1</td><td>2</td></tr></table>"),
+    }
+    cu, trang.tai = trang.tai, lambda u: (kho[u][0], u, kho[u][1], kho[u][2].encode())
+    try:
+        d = cb.doc_trang("http://x/a")
+        # Ô trống vẫn giữ chỗ.
+        assert d["bang"] == [[{"Mã": "D1", "Ngày giao": ""}]] and "Phí: 15.000 ₫" in d["chu"] and ("D1", "http://x/a/1") in d["link"], d
+        assert [x["Mã"] for x in cb.doc_trang("http://x/a", het=True)["bang"][0]] == ["D1", "D2"]
+        assert cb.doc_trang("http://x/j")["json"] == {"total": 2} and "404" in loi(cb.doc_trang, "http://x/hong")
+        assert cb.doc_trang("http://x/lech")["bang"] == [[["A"], ["1", "2"]]]
+    finally:
+        trang.tai = cu
+
+
 if __name__ == "__main__":
     for ten, ham in list(globals().items()):
         if ten.startswith("test_"):

@@ -60,6 +60,8 @@ class Plan:
     # Lỗi còn lại sau khi đã cho sửa; rỗng là đạt.
     loi: list[str] = field(default_factory=list)
     du_phong: bool = False
+    # Bài có thao tác làm thay đổi phần mềm. Không thì chẳng có gì phải tách bước.
+    sua_phan_mem: bool = False
 
     def json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False, indent=1)
@@ -69,8 +71,9 @@ LOI_NHAC = """Bạn là trợ lý lập kế hoạch. Bạn chỉ sắp xếp c�
 
 ## Chia bước
 - Một bước ra một kết quả dùng được ngay. Người thực hiện tự lo mọi việc nhỏ bên trong (đọc, lọc, tính, ghi tệp): đừng liệt kê chúng thành bước.
-- Bài chỉ có tệp: đúng MỘT bước `tinh`, tạo ra mọi tệp kết quả.
-- Bài có phần mềm (web, màn hình): `doc` lấy dữ liệu, `tinh` quyết định, `ghi` thao tác; mỗi loại một bước. Chỉ thêm bước khi phải thao tác xong mới có dữ liệu cho phần sau. Tối đa {max_buoc} bước.
+- `sua_phan_mem`: true nếu đề yêu cầu làm thay đổi phần mềm (gửi thư, duyệt, hủy, sửa, đóng yêu cầu); false nếu chỉ xem, tra cứu rồi ghi tệp.
+- Bài chỉ có tệp, hoặc `sua_phan_mem` là false: đúng MỘT bước `tinh`, tự lấy dữ liệu và tạo ra mọi tệp kết quả.
+- Bài phải sửa phần mềm (web, màn hình): `doc` lấy dữ liệu, `tinh` quyết định, `ghi` thao tác; mỗi loại một bước. Chỉ thêm bước khi phải thao tác xong mới có dữ liệu cho phần sau. Tối đa {max_buoc} bước.
 - Có ba loại bước:
   - `doc`: lấy dữ liệu từ nguồn ghi CHƯA ĐỌC trong map; ghi mã nguồn vào `nguon`. Lấy trọn những gì các bước sau cần, kể cả đối tượng được nhắc tới trong dữ liệu vừa đọc.
   - `tinh`: áp quy định vào dữ liệu để ra kết quả hoặc quyết định, rồi ghi luôn tệp kết quả trong cùng bước.
@@ -84,7 +87,8 @@ LOI_NHAC = """Bạn là trợ lý lập kế hoạch. Bạn chỉ sắp xếp c�
 - vua: nhiều ngoại lệ chồng nhau, nguồn mâu thuẫn, đề mơ hồ, bài toán tối ưu.
 
 ## Trả về đúng một JSON
-{{"buoc": [{{
+{{"sua_phan_mem": true,
+"buoc": [{{
   "id": "B1",
   "muc_tieu": "một câu: làm gì, ra cái gì",
   "loai": "doc | tinh | ghi",
@@ -129,7 +133,7 @@ def _chuoi(v: Any) -> list[str]:
     return [" ".join(x.split()) for x in v if isinstance(x, str) and x.strip()] if isinstance(v, list) else []
 
 
-def doc_plan(data: dict[str, Any], mem: Memory) -> Plan:
+def doc_plan(data: dict[str, Any], mem: Memory, dau_ra: list[str] | None = None) -> Plan:
     """Đổi JSON của model thành Plan và ghi mọi chỗ sai vào `loi`. Trường hỏng thì thay bằng giá trị an toàn."""
     loi: list[str] = []
     buoc: list[Buoc] = []
@@ -170,9 +174,9 @@ def doc_plan(data: dict[str, Any], mem: Memory) -> Plan:
             x.phu_thuoc = [p for p in x.phu_thuoc if p in truoc]
         buoc.append(x)
     klq = data.get("khong_lien_quan")
-    plan = Plan(buoc, {(k if k in mem.nguon else ma([k])[0]): str(v) for k, v in klq.items() if k.strip()} if isinstance(klq, dict) else {}, loi=loi)
+    plan = Plan(buoc, {(k if k in mem.nguon else ma([k])[0]): str(v) for k, v in klq.items() if k.strip()} if isinstance(klq, dict) else {}, loi=loi, sua_phan_mem=co_phan_mem(mem) and (dau_ra is not None or data.get("sua_phan_mem") is not False))
     chinh_plan(plan, mem)
-    plan.loi += kiem_plan(plan, mem)
+    plan.loi += kiem_plan(plan, mem, dau_ra, sua_giua_chung=dau_ra is not None)
     return plan
 
 
@@ -180,7 +184,7 @@ def _chua_doc(mem: Memory) -> list[str]:
     return [n.ma for n in mem.nguon.values() if n.trang_thai.startswith("CHƯA ĐỌC")]
 
 
-def _co_phan_mem(mem: Memory) -> bool:
+def co_phan_mem(mem: Memory) -> bool:
     return any(n.loai in PHAN_MEM for n in mem.nguon.values())
 
 
@@ -202,14 +206,14 @@ def _gop(ds: list[Buoc]) -> Buoc:
     )
 
 
-def _gop_buoc(b: list[Buoc], co_phan_mem: bool) -> list[Buoc]:
+def _gop_buoc(b: list[Buoc], web: bool) -> list[Buoc]:
     """Chỉ giữ ranh giới có lý do: đọc phần mềm, quyết định, thao tác lên phần mềm. Bài chỉ có tệp thì làm một bước ra kết quả luôn."""
     nhom: list[list[Buoc]] = []
     for x in b:
         t = nhom[-1] if nhom else None
         # Việc cơ học ngay sau thao tác, như ghi tệp báo lại, thuộc luôn bước thao tác.
-        if t and (not co_phan_mem or x.loai == t[-1].loai or (t[-1].loai == "ghi" and x.loai == "tinh" and x.muc_suy_luan == "bo_qua")):
-            x.loai = t[-1].loai if co_phan_mem else "tinh"
+        if t and (not web or x.loai == t[-1].loai or (t[-1].loai == "ghi" and x.loai == "tinh" and x.muc_suy_luan == "bo_qua")):
+            x.loai = t[-1].loai if web else "tinh"
             t.append(x)
         else:
             nhom.append([x])
@@ -217,7 +221,7 @@ def _gop_buoc(b: list[Buoc], co_phan_mem: bool) -> list[Buoc]:
     moi = {x.id: y.id for ds, y in zip(nhom, ra) for x in ds}
     for y in ra:
         y.phu_thuoc = list(dict.fromkeys(moi.get(p, p) for p in y.phu_thuoc))
-    if not co_phan_mem:
+    if not web:
         for y in ra:
             y.loai = "tinh"
             if any(not t.startswith("/tmp/") for t in y.tep):
@@ -242,8 +246,8 @@ def chinh_plan(plan: Plan, mem: Memory) -> None:
                 for k in ("can_biet", "can_du_lieu", "gia_dinh"):
                     setattr(y, k, list(dict.fromkeys(getattr(x, k) + getattr(y, k))))
             b.remove(x)
-    b[:] = _gop_buoc(b, _co_phan_mem(mem))
-    if len(b) == 1 and not _co_phan_mem(mem):
+    b[:] = _gop_buoc(b, plan.sua_phan_mem)
+    if len(b) == 1 and not plan.sua_phan_mem:
         b[0].tep = list(dict.fromkeys(b[0].tep + mem.dau_ra))
         b[0].so_muc = b[0].so_muc if len(b[0].tep) == 1 else None
     lam = [x for x in b if x.loai != "doc"]
@@ -263,7 +267,7 @@ def chinh_plan(plan: Plan, mem: Memory) -> None:
         lam[0].kiem = f"{lam[0].kiem.rstrip('.')}. Đã đối chiếu với bản gốc của {', '.join(nghi)}".lstrip(". ") if lam[0].kiem else ""
 
 
-def kiem_plan(plan: Plan, mem: Memory) -> list[str]:
+def kiem_plan(plan: Plan, mem: Memory, dau_ra: list[str] | None = None, *, sua_giua_chung: bool = False) -> list[str]:
     """Những điều kiện của một plan dùng được mà code tự kiểm được."""
     b = plan.buoc
     if not b:
@@ -271,19 +275,19 @@ def kiem_plan(plan: Plan, mem: Memory) -> list[str]:
     loi: list[str] = []
     if len(b) > MAX_BUOC:
         loi.append(f"có {len(b)} bước, tối đa {MAX_BUOC}: gộp các bước cùng loại")
-    if thieu := [t for t in mem.dau_ra if not any(t in x.tep for x in b)]:
+    if thieu := [t for t in (mem.dau_ra if dau_ra is None else dau_ra) if not any(t in x.tep for x in b)]:
         loi.append(f"chưa có bước nào ghi các đường dẫn này vào `tep`: {', '.join(thieu)}")
     theo_id = {x.id: x for x in b}
     for x in b:
         if not x.kiem:
             loi.append(f"{x.id}: thiếu `kiem`")
-        if x.loai == "ghi" and x.muc_suy_luan == "bo_qua" and not any(theo_id[k].muc_suy_luan != "bo_qua" for k in to_tien(x, theo_id)):
+        if not sua_giua_chung and x.loai == "ghi" and x.muc_suy_luan == "bo_qua" and not any(theo_id[k].muc_suy_luan != "bo_qua" for k in to_tien(x, theo_id)):
             loi.append(f"{x.id}: bước ghi mà không bước nào trước nó suy luận về nội dung; tăng `muc_suy_luan` hoặc thêm bước quyết định")
     chua = _chua_doc(mem)
     dau_ghi = next((i for i, x in enumerate(b) if x.loai == "ghi"), len(b))
     da_doc = {n for x in b[:dau_ghi] if x.loai == "doc" for n in x.nguon} | set(plan.khong_lien_quan)
-    # Bài chỉ có tệp thì chỉ có một bước, bước đó tự mở tệp chưa đọc.
-    if _co_phan_mem(mem) and (sot := [n for n in chua if n not in da_doc]):
+    # Chỉ có một bước thì bước đó tự mở nguồn chưa đọc.
+    if plan.sua_phan_mem and (sot := [n for n in chua if n not in da_doc]):
         loi.append(f"nguồn {', '.join(sot)} CHƯA ĐỌC: cần bước `doc` ghi mã đó trong `nguon`, trước mọi bước `ghi`; không cần đọc thì ghi vào `khong_lien_quan` kèm lý do")
     return loi
 
@@ -302,7 +306,7 @@ def to_tien(x: Buoc, theo_id: dict[str, Buoc]) -> set[str]:
 def plan_du_phong(mem: Memory) -> Plan:
     """Khi model không ra plan nào: đọc nguồn còn thiếu, quyết định, rồi ghi."""
     moi = [m.ma for m in mem.muc.values() if m.loai in PHAI_GAN and not m.bi_thay_boi]
-    if not _co_phan_mem(mem):
+    if not co_phan_mem(mem):
         return Plan([Buoc("B1", "Làm trọn yêu cầu của đề, ghi đủ tệp kết quả", "tinh", [], [], "vua", can_du_lieu=moi, tep=list(mem.dau_ra), kiem="mỗi yêu cầu của đề có kết quả, đúng dạng")], du_phong=True)
     buoc: list[Buoc] = []
     if chua := [n for n in mem.nguon.values() if n.trang_thai.startswith("CHƯA ĐỌC")]:
@@ -310,7 +314,69 @@ def plan_du_phong(mem: Memory) -> Plan:
     truoc = [x.id for x in buoc]
     buoc.append(Buoc(f"B{len(buoc) + 1}", "Áp quy định vào dữ liệu, ra kết quả cho từng yêu cầu của đề", "tinh", truoc, [], "vua", can_du_lieu=moi, kiem="mỗi yêu cầu của đề có một kết quả kèm căn cứ"))
     buoc.append(Buoc(f"B{len(buoc) + 1}", "Thực hiện và ghi kết quả đúng dạng đề yêu cầu", "ghi", [buoc[-1].id], [], "tat", can_du_lieu=moi, tep=list(mem.dau_ra), kiem="đọc lại thấy đủ mục, đúng dạng"))
-    return Plan(buoc, du_phong=True)
+    return Plan(buoc, du_phong=True, sua_phan_mem=True)
+
+
+XET_PLAN = """Bạn là trợ lý lập kế hoạch. Công việc đang làm dở; hãy xem các bước CÒN LẠI có phải đổi không. Bạn không giải nội dung và không viết code.
+
+- Mặc định là giữ. Chỉ đổi khi các bước còn lại không thể ra đúng kết quả của đề: thiếu dữ liệu mà bước sau cần, thiếu việc đề yêu cầu, hoặc thứ tự sai. Không đổi để viết lại cho hay hơn, không chia nhỏ thêm.
+- Bước đã xong không sửa được. Kết quả của nó sai hoặc thiếu thì thêm bước khắc phục, đặt trước các bước còn lại.
+- `doc` lấy dữ liệu, `tinh` quyết định, `ghi` thao tác lên phần mềm.
+
+## Trả về đúng một JSON
+Giữ nguyên: {{"giu": true, "ly_do": "dưới 20 từ"}}
+Đổi: {{"giu": false, "ly_do": "...", "buoc": [toàn bộ các bước còn lại, cùng dạng và đủ trường như dưới]}}
+
+## Vì sao phải xem lại
+{ly_do}
+
+## Đề bài
+{de}
+
+## Map
+{map}
+
+## Các bước đã làm
+{xong}
+
+## Các bước còn lại
+{cho}"""
+
+
+async def xet_plan(
+    client: AsyncOpenAI, *, pool: ModelPool, model: str, de: str, mem: Memory, xong: list[Buoc], cho: list[Buoc], ly_do: list[str],
+    deadline: float, trajectory: TrajectoryLogger | None = None,
+) -> list[Buoc] | None:
+    """Các bước còn lại sau khi xét; None là giữ nguyên. Bản sửa không đạt thì cũng giữ nguyên."""
+    ket_qua = {m.nguon: m.nguyen_van for m in mem.muc.values() if m.loai == "ket_qua" and not m.bi_thay_boi}
+    nhac = XET_PLAN.format(
+        ly_do="\n".join(f"- {x}" for x in ly_do), de=de, map=mem.map(), cho=json.dumps([asdict(x) for x in cho], ensure_ascii=False),
+        xong="\n".join(f"### {x.id} [{x.loai}] {x.muc_tieu}\n{ket_qua.get(x.id, '')[:2500]}" for x in xong),
+    )
+    data = await goi_json(client, pool=pool, model=model, noi_dung=nhac, deadline=deadline, trajectory=trajectory, max_tokens=MAX_TOKENS)
+    if data is None or data.get("giu") is not False:
+        return None
+    da_co = {x.id for x in xong}
+    ds = [b for b in data.get("buoc") or [] if isinstance(b, dict)] if isinstance(data.get("buoc"), list) else []
+    # Bước mới trùng tên bước đã xong thì đổi tên, kể cả chỗ trỏ tới nó.
+    doi = {str(b.get("id")): f"{b.get('id')}s" for b in ds if str(b.get("id")) in da_co}
+    truoc: set[str] = set()
+    tro_xong: dict[str, list[str]] = {}
+    for b in ds:
+        cu = str(b.get("id"))
+        b["id"] = doi.get(cu, cu)
+        pt = _chuoi(b.get("phu_thuoc"))
+        tro_xong[b["id"]] = [p for p in pt if p in da_co and p not in truoc]
+        b["phu_thuoc"] = [doi.get(p, p) for p in pt if p in truoc or p not in da_co]
+        truoc.add(cu)
+    con_thieu = [p for p in mem.dau_ra if any(p in x.tep for x in cho)]
+    moi = doc_plan({**data, "buoc": ds}, mem, dau_ra=con_thieu)
+    if moi.loi or len(moi.buoc) + len(xong) > MAX_BUOC + 1:
+        return None
+    for x in moi.buoc:
+        # Không rõ bước mới dựa vào đâu thì cho dựa vào mọi bước đã xong, để nhận được kết quả của chúng.
+        x.phu_thuoc = [*(tro_xong.get(x.id) or [y.id for y in xong]), *x.phu_thuoc]
+    return moi.buoc
 
 
 async def soan_plan(

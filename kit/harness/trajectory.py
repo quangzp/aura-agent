@@ -119,6 +119,11 @@ class TrajectoryLogger:
                     "usage": usage_dict,
                 }
             )
+        else:
+            # Lượt gọi phụ chạy trước lượt chính đầu tiên vẫn phải có trong log.
+            self.steps.append(
+                {"step": 0, "model": model, "response_id": getattr(response, "id", None), "content": content, "tool_calls": [], "tool_results": [], "usage": usage_dict}
+            )
         self._save()
 
     def record_tool_results(self, results: list[dict[str, str]], elapsed_sec: float) -> None:

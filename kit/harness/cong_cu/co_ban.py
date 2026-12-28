@@ -129,6 +129,55 @@ def doc_xlsx(tep, sheet=None, vung=None, tieu_de=True):
 
 # ---- đổi kiểu ----
 
+def doc_trang(url, het=False):
+    """Tải một trang hoặc API của phần mềm web (chỉ GET, tự gửi cookie trong /app/.session).
+
+    Trả về {"url", "json", "chu", "bang", "link", "tep"}: `json` là dữ liệu nếu trang trả JSON; `chu` là các dòng chữ ngoài
+    bảng; `bang` là mọi bảng, mỗi bảng một list dict theo dòng tiêu đề (list list nếu tiêu đề không dùng làm khóa được);
+    `link` là list (chữ, địa chỉ đầy đủ); `tep` là nơi lưu khi trang là PDF, ảnh... `het`: nối đủ các trang của bảng phân trang.
+    Máy chủ báo lỗi thì ValueError.
+    """
+    import urllib.parse as up
+
+    import trang
+
+    def tai(u):
+        ma, cuoi, loai, data = trang.tai(u)
+        if ma >= 400:
+            raise ValueError(f"{u}: máy chủ trả lỗi {ma}")
+        return cuoi, loai, data
+
+    cuoi, loai, data = tai(url)
+    ra = {"url": cuoi, "json": None, "chu": [], "bang": [], "link": [], "tep": None}
+    if loai == "application/json":
+        ra["json"] = json.loads(data)
+        return ra
+    if loai != "text/html":
+        os.makedirs(trang.LUU, exist_ok=True)
+        ra["tep"] = trang.ten_luu(cuoi, os.path.splitext(up.urlsplit(cuoi).path)[1])
+        with open(ra["tep"], "wb") as f:
+            f.write(data)
+        return ra
+    t = trang.phan_tich(data)
+    hang = [trang.cac_hang(b) for b in t.bang]
+    ra["chu"] = [m for m in t.muc if isinstance(m, str)]
+    ra["link"] = [(chu, up.urljoin(cuoi, h)) for chu, h, _ in t.link]
+    for u in trang.trang_khac(cuoi, t) if het else ():
+        c2, _, d2 = tai(u)
+        t2 = trang.phan_tich(d2)
+        them = [trang.cac_hang(b) for b in t2.bang]
+        if len(them) != len(hang) or any(a[:1] != b[:1] for a, b in zip(hang, them)):
+            raise ValueError(f"{u}: bảng khác dạng trang đầu, không nối được")
+        for a, b in zip(hang, them):
+            a += b[1:]
+        ra["link"] += [(chu, up.urljoin(c2, h)) for chu, h, _ in t2.link]
+    for h in hang:
+        dau = h[0] if h else []
+        dung = len(dau) > 1 and all(dau) and len(set(dau)) == len(dau) and all(len(x) == len(dau) for x in h)
+        ra["bang"].append([dict(zip(dau, x)) for x in h[1:]] if dung else h)
+    return ra
+
+
 def doi_ngay(x, thu_tu="dmy"):
     """datetime.date từ ô ngày hoặc chữ như 05/03/2026, 5-3-2026, 2026-03-05. Ngày không có thật thì ValueError.
 

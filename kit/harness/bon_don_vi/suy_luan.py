@@ -146,8 +146,11 @@ async def giai_buoc(
     chung = {"client": client, "pool": pool, "deadline": deadline, "trajectory": trajectory}
     ma, can_biet = ma_can(mem, plan, buoc), list(buoc.can_biet)
 
-    async def mot_luot() -> tuple[Goi, ChiDan | None]:
+    async def mot_luot(da_co: set[str] | None = None) -> tuple[Goi, ChiDan | None]:
         goi = await mem.chon_goi(can_biet=can_biet, can_du_lieu=ma, don_vi="suy_luan", model=model_chon, **chung)
+        # Không tìm được gì mới thì hỏi lại chỉ tốn thêm một lượt của model đắt nhất.
+        if da_co is not None and set(goi.ma) <= da_co:
+            return goi, None
         nhac = GIAI_BUOC.format(buoc=in_buoc(buoc), moi_truong=f"## Môi trường\n{moi_truong}\n\n" if moi_truong else "", goi=goi.chu)
         return goi, await _hoi(nhac, muc, model=model, **chung)
 
@@ -156,8 +159,8 @@ async def giai_buoc(
     if cd is not None and cd.thieu and goi.chua_dua:
         can_biet = list(cd.thieu)
         ma = goi.ma
-        goi_moi, cd_moi = await mot_luot()
-        if cd_moi is not None and set(goi_moi.ma) - set(goi.ma):
+        _, cd_moi = await mot_luot(set(goi.ma))
+        if cd_moi is not None:
             cd = cd_moi
     return cd
 

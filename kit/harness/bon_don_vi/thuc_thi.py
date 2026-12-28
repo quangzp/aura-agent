@@ -19,7 +19,7 @@ from ..context import compact_history
 from ..errors import ErrorTracker
 from ..llm import create_completion
 from ..tools import _PYTHONPATH, TOOLS, execute_tool, truncate_text
-from .plan import to_tien
+from .plan import co_phan_mem, to_tien
 from .suy_luan import in_buoc, ma_can
 
 if TYPE_CHECKING:
@@ -33,8 +33,12 @@ if TYPE_CHECKING:
     from .suy_luan import ChiDan
 
 TRAN_LUOT = 18
+# Phần mềm phải mở và gửi từng trang nên cần nhiều lượt hơn.
+TRAN_LUOT_WEB = 30
 # Còn chừng này lượt thì nhắc chốt kết quả.
 LUOT_CHOT = 4
+# Bước còn chừng này giây thì cũng nhắc chốt.
+GIAY_CHOT = 60.0
 # Chừng này lượt mà mới chỉ đọc, chưa chạy script nào, thì nhắc bắt tay vào làm.
 LUOT_DOC = 3
 # Số lần cho model nhìn lại tệp kết quả; sửa xong thì được nhìn lại bản mới.
@@ -44,7 +48,18 @@ RUT_GON_TOKEN = 24_000
 # Lời hệ thống và gói dữ liệu của bước: không bao giờ rút gọn.
 DAU_HOI_THOAI = 2
 TRAN_DOC_KEM = 18_000
-_CO_BAN = Path(__file__).resolve().parents[1] / "cong_cu" / "co_ban.py"
+_GOC = Path(__file__).resolve().parents[1]
+_CO_BAN = _GOC / "cong_cu" / "co_ban.py"
+# Phần đầu của tệp trung gian đưa kèm vào kết quả bước, để bước sau biết cấu trúc mà không phải mở ra xem.
+TRAN_DAU_TEP = 1_500
+# Việc được và không được làm của từng loại bước khi bài có phần mềm.
+LUAT_WEB = {
+    "doc": "Bước này chỉ ĐỌC phần mềm: không gửi, sửa, duyệt gì. Lấy đủ mọi trang, mọi mục và chi tiết từng mục mà đề nhắc tới, rồi lưu trọn ra tệp. `ket_qua` nói rõ tệp nào có khóa hoặc cột nào, bao nhiêu mục.",
+    "tinh": "Bước này chỉ QUYẾT ĐỊNH và ghi tệp: không gửi, sửa, duyệt gì trên phần mềm. Dữ liệu của bước trước nằm trong tệp đã nêu; thiếu thì được mở thêm trang để đọc.",
+    "ghi": "Bước này THAO TÁC trên phần mềm theo đúng quyết định của bước trước. Mỗi thao tác chỉ gửi một lần, gửi xong mở lại trang xem đã đổi chưa. Tệp kết quả ghi theo điều đã làm được thật.",
+}
+LUAT_TRA_CUU = "Bài này chỉ tra cứu: không gửi, sửa, duyệt gì trên phần mềm. Tự lấy dữ liệu bằng script, tính luôn và ghi tệp kết quả."
+CHAN_GUI = "Error (shell): bước này không được gửi gì lên phần mềm. Ở đây chỉ đọc bằng trang.py. Đề bắt buộc phải gửi mà không có bước nào khác làm thì báo `bat_thuong`."
 _CAP = re.compile(r"[^=]{1,40}? *= *[^=]{1,80}")
 TRANG_THAI = ("xong", "chua_xong", "bat_thuong")
 _CO_SAN = ("shell", "write_file", "view_image", "read_document")
@@ -81,7 +96,7 @@ HE_THONG = f"""Bạn là người thực thi một bước trong công việc v�
 4. Có nhiều khả năng mà chưa biết cái nào đúng (bảng mã, định dạng ngày, cách hiểu một cột) thì thử riêng từng khả năng trên cả tệp, in kết quả ra so rồi mới chọn. Không trộn các khả năng với nhau.
 5. Script chạy không lỗi chưa phải là đúng: nhìn kết quả, đối chiếu với quy định, chữ phải đọc được thành lời.
 6. Không sửa tệp đầu vào. Chuỗi cố định đề cho sẵn thì dùng nguyên văn.
-7. Container không có mạng ngoài, đã có openpyxl, không có xxd (dùng `od`). `python3 /tmp/cong_cu/doc.py TỆP` xem nhanh xlsx, docx, csv. `read_document` chỉ cần cho PDF chưa tách được chữ.
+7. Container không có mạng ngoài, đã có openpyxl, không có requests, pandas, xxd (dùng `od`). `python3 /tmp/cong_cu/doc.py TỆP` xem nhanh xlsx, docx, csv. `read_document` chỉ cần cho PDF chưa tách được chữ.
 8. Xong thì gọi `bao_cao`."""
 
 # Mô tả đưa cho model; phải khớp cong_cu/co_ban.py.
@@ -94,6 +109,10 @@ Chỉ làm việc cơ học và không đoán: giá trị không rõ thì ValueE
 - doi_tien(x) -> int từ "1.250.000 đ", "1,250,000" hoặc số. lam_tron(x, don_vi=1) -> int, nửa thì làm tròn lên.
 - ghi_csv(tệp, list dict, cot=[...], tieu_de=True), ghi_xlsx(tệp, list dict, cot=[...], sheet=...), ghi_json(tệp, dữ liệu): tự tạo thư mục, chỉ lấy các cột nêu tên.
 - sua_xlsx(nguồn, đích, sheet, {"D5": 12}): chép tệp và chỉ đổi các ô đó."""
+# Chỉ đưa thêm khi bài có phần mềm web.
+THU_VIEN_WEB = """
+- doc_trang(url, het=False) -> dict: tải một trang hay API web (GET, tự gửi cookie), không cần tự tách HTML. `bang`: mọi bảng của trang, mỗi bảng là list dict theo tiêu đề cột, ô trống là "" (tiêu đề không dùng được thì list list); `chu`: list dòng chữ ngoài bảng; `link`: list (chữ, địa chỉ đầy đủ); `json`: dữ liệu nếu trang trả JSON; `tep`: nơi lưu nếu là PDF, ảnh. het=True: nối đủ các trang của bảng phân trang. Cần nhiều trang chi tiết thì lặp trong một script. In thử `chu` và `bang` của một trang trước khi lấy số từ nó."""
+DUNG_DOC_TRANG = "\n- `trang.py` để bạn nhìn một trang; còn script cần số liệu từ trang web thì `from co_ban import doc_trang, doi_tien` rồi lấy từ `doc_trang(url)['bang']`. Đừng tự viết urllib, regex hay bộ tách HTML."
 _KHONG_CHI_DAN = "Không có chỉ dẫn riêng. Bạn tự áp quy định trong dữ liệu của bước."
 SOI = """Chưa kết thúc. Đây là nội dung tệp kết quả đang có trên đĩa:
 
@@ -102,6 +121,7 @@ SOI = """Chưa kết thúc. Đây là nội dung tệp kết quả đang có tr�
 Xem như bạn đang kiểm bài của người khác: từng giá trị có đọc được và hợp lý không, đủ mục chưa, có đúng từng quy định và ngoại lệ không, đúng tên cột và định dạng không. Có chỗ sai thì tìm nguyên nhân rồi sửa. Đúng hết thì gọi `bao_cao` lại."""
 CHI_DOC = "\n[Mấy lượt vừa rồi chỉ đọc. Quy định và dữ liệu đã có đủ ở trên; lượt tới hãy viết và chạy script tạo kết quả, thiếu gì thì script in ra.]"
 CHOT = "Còn {n} lượt, lượt cuối chỉ để gọi `bao_cao`. Ghi kết quả ra tệp theo đúng định dạng; phần nào chưa làm được thì nói rõ khi báo cáo."
+CHOT_GIO = "Sắp hết giờ. Làm nốt việc bắt buộc còn thiếu, ghi tệp kết quả rồi gọi `bao_cao` ngay; không kiểm lại những gì đã kiểm."
 NHAC_CONG_CU = "Hãy gọi công cụ để làm tiếp, hoặc gọi `bao_cao` nếu bước đã xong."
 BI_CAT = "Lượt vừa rồi bị cắt vì quá dài nên chưa thực hiện gì. Viết ngắn lại: chia script thành nhiều tệp nhỏ, đọc dữ liệu từ tệp gốc thay vì chép vào script."
 
@@ -218,6 +238,7 @@ class BaoCao:
     # Do code điền, không phải lời của model.
     loi_kiem: list[str] = field(default_factory=list)
     luot: int = 0
+    het_luot: bool = False
 
 
 async def _xem_tep(environment: BaseEnvironment, tep: list[str], deadline: float) -> dict[str, Any] | None:
@@ -241,6 +262,18 @@ async def _liet_ke(environment: BaseEnvironment, deadline: float) -> tuple[str, 
         return tep.strip(), bang.strip()
     except Exception:
         return "", ""
+
+
+async def _nap_web(environment: BaseEnvironment, deadline: float) -> str:
+    """Đưa script xem trang và gửi biểu mẫu vào container; trả về hướng dẫn dùng, "" nếu không nạp được."""
+    het = max(1, min(20, int(deadline - time.monotonic())))
+    try:
+        await environment.exec("mkdir -p /tmp/cong_cu", timeout_sec=het)
+        for ten in ("trang.py", "gui.py"):
+            await asyncio.wait_for(environment.upload_file(_GOC / "cong_cu" / ten, f"/tmp/cong_cu/{ten}"), het)
+        return "\n\n" + (_GOC / "ky_nang" / "web.md").read_text(encoding="utf-8").strip() + DUNG_DOC_TRANG
+    except Exception:
+        return ""
 
 
 async def _nap_thu_vien(environment: BaseEnvironment, deadline: float) -> str:
@@ -315,20 +348,21 @@ def _chuoi(v: Any) -> list[str]:
     return [str(x).strip() for x in v if str(x).strip()]
 
 
-def _loi_nhac(de: str, plan: Plan, buoc: Buoc, goi: Goi, chi_dan: ChiDan | None, tep: str, bang: str, thu_vien: str) -> str:
+def _loi_nhac(de: str, plan: Plan, buoc: Buoc, goi: Goi, chi_dan: ChiDan | None, tep: str, bang: str, thu_vien: str, luat: str, lam_lai: str, tron_bai: bool) -> str:
     theo_id = {b.id: b for b in plan.buoc}
     truoc = [f"- {k}: {theo_id[k].muc_tieu}{f' (tệp: {', '.join(theo_id[k].tep)})' if theo_id[k].tep else ''}" for k in theo_id if k in to_tien(buoc, theo_id)]
-    phan = ["## Bước của bạn\n" + in_buoc(buoc)]
-    # Một mình làm cả bài thì phải thấy nguyên đề; làm một phần thì không, để khỏi làm lấn sang bước khác.
-    if len(plan.buoc) == 1:
-        phan.append(f"## Đề bài\n{de.strip()}")
+    phan = ["## Bước của bạn\n" + in_buoc(buoc) + (f"\n{luat}" if luat else "")]
+    if lam_lai:
+        phan.append(f"## Lần làm trước của bước này chưa đạt\n{lam_lai}\nXem lại tệp và trạng thái đang có trước; phần đã làm được thì giữ, thao tác đã gửi thì không gửi lại.")
+    # Dạng kết quả nằm trong đề, thiếu là ghi sai định dạng.
+    phan.append(f"## Đề bài{'' if tron_bai else ' (để biết bối cảnh và dạng kết quả; bạn chỉ làm bước nêu trên)'}\n{de.strip()}")
     if truoc:
         phan.append("## Các bước đã xong trước đó\n" + "\n".join(truoc))
     phan.append("## Chỉ dẫn\n" + (chi_dan.chu() if chi_dan else _KHONG_CHI_DAN))
     if tep:
         phan.append(f"## Tệp có trong container\n{tep}")
     if thu_vien:
-        phan.append(thu_vien)
+        phan.append(thu_vien + (THU_VIEN_WEB if luat else ""))
     if bang:
         phan.append(f"## Bảng tra đã tách sẵn, lấy bằng doc_bang_tra() hoặc tham số `bang`\nKhóa và giá trị đều là chuỗi. Đã đủ mọi cặp trong tài liệu.\n{bang}")
     phan.append(goi.chu)
@@ -338,28 +372,36 @@ def _loi_nhac(de: str, plan: Plan, buoc: Buoc, goi: Goi, chi_dan: ChiDan | None,
 async def lam_buoc(
     mem: Memory, plan: Plan, buoc: Buoc, *, de: str, environment: BaseEnvironment, client: AsyncOpenAI, pool: ModelPool, model: str,
     model_chon: str, trajectory: TrajectoryLogger, deadline: float, chi_dan: ChiDan | None = None, dau_vao: dict[str, Any] | None = None,
-    model_doc: str | None = None, tran_luot: int = TRAN_LUOT,
+    model_doc: str | None = None, tran_luot: int | None = None, goc_gio: float | None = None, lam_lai: str = "",
+    thay_de: bool = False,
 ) -> BaoCao:
     """Làm trọn một bước và ghi kết quả vào memory.
 
     `dau_vao` là `verify.snapshot` chụp lúc đầu bài, để biết tệp đầu vào có bị sửa không. `model_doc` chép chữ PDF scan.
+    `goc_gio` là mốc 0 của thời gian ghi trong log. `lam_lai` kể lần làm trước hỏng ở đâu.
+    `thay_de`: đưa nguyên đề và cả memory dù plan có nhiều bước.
     """
-    bat_dau = time.monotonic()
+    bat_dau = goc_gio or time.monotonic()
+    web, tron_bai = co_phan_mem(mem), thay_de or len(plan.buoc) == 1
+    tran_luot = tran_luot or (TRAN_LUOT_WEB if web else TRAN_LUOT)
+    huong_dan_web = await _nap_web(environment, deadline) if web else ""
     (ds_tep, bang), thu_vien = await _liet_ke(environment, deadline), await _nap_thu_vien(environment, deadline)
 
     def rut(chu: str) -> str:
         return _rut_bang_tra(chu, bang) if bang and thu_vien else chu
 
-    goi = await mem.chon_goi(ca_bai=len(plan.buoc) == 1, rut=rut, can_biet=buoc.can_biet, can_du_lieu=ma_can(mem, plan, buoc), client=client, pool=pool, model=model_chon, deadline=deadline, trajectory=trajectory)
+    goi = await mem.chon_goi(ca_bai=tron_bai, rut=rut, can_biet=buoc.can_biet, can_du_lieu=ma_can(mem, plan, buoc), client=client, pool=pool, model=model_chon, deadline=deadline, trajectory=trajectory)
     cong_cu = [*CONG_CU, *(CONG_CU_NHO if goi.chua_dua else []), BAO_CAO]
     co = {t["function"]["name"] for t in cong_cu}
-    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien)}]
+    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG + huong_dan_web}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien, (LUAT_WEB[buoc.loai] if plan.sua_phan_mem else LUAT_TRA_CUU) if web else "", lam_lai, tron_bai)}]
     de_buoc = _de_cua_buoc(de, mem, buoc)
     loi_lap = ErrorTracker()
     doc_cache: dict[tuple[str, int], str] = {}
     doc_counts: dict[str, int] = {}
     da_soi: list[Any] = []
-    lap = nhac_loi = da_lam = da_doc_kem = False
+    lap = nhac_loi = da_lam = nhac_gio = False
+    # Bài có phần mềm chia nhiều bước, mỗi bước chỉ cần dữ liệu trong gói nên không kèm mọi tệp.
+    da_doc_kem = web
     truoc: Any = None
     prompt = luot = 0
 
@@ -379,7 +421,8 @@ async def lam_buoc(
             nhac_loi = True
             return "Chưa kết thúc, kiểm tra tự động thấy:\n" + "\n".join(f"- {x}" for x in loi) + "\nSửa rồi gọi `bao_cao` lại. Nếu đúng ra phải như vậy thì gọi lại và nói lý do trong `ket_qua`.", None
         ban = {p: t["ma"] for p, t in (tep or {}).items() if t}
-        if ban and ban not in da_soi and len(da_soi) < TRAN_SOI and not het:
+        # Dữ liệu vừa tải về thì không có gì để soi bằng mắt.
+        if ban and buoc.loai != "doc" and ban not in da_soi and len(da_soi) < TRAN_SOI and not het:
             da_soi.append(ban)
             return SOI.format(tep="\n\n".join(f"--- {p}{f' ({tep[p]['so']} mục)' if tep[p]['so'] is not None else ''}\n{truncate_text(tep[p]['chu'], TRAN_CHU_TEP)}" for p in ban)), None
         bc.loi_kiem = loi
@@ -402,6 +445,8 @@ async def lam_buoc(
             return (mem.tim(str(args.get("tu_khoa") or "")) if ten == "nho_tim" else mem.xem(str(args.get("ma") or "").strip())), None
         if ten not in co and ten != "read_file":
             return f"Error: không có công cụ {ten!r}; chỉ dùng {', '.join(sorted(co))}.", None
+        if web and buoc.loai != "ghi" and "gui.py" in tho:
+            return CHAN_GUI, None
         # Model hay dùng read_document cho cả tệp chữ.
         if ten == "read_document" and (m := re.search(r'"path"\s*:\s*"([^"]+\.(?:csv|txt|md|json|xlsx|docx))"', tho)):
             ten, tho = "read_file", json.dumps({"path": m[1]})
@@ -424,6 +469,9 @@ async def lam_buoc(
                 tin[-1]["content"] += f"\n\n{nhac}"
             else:
                 tin.append({"role": "user", "content": nhac})
+        if not nhac_gio and luot > 1 and deadline - time.monotonic() < GIAY_CHOT and tin[-1]["role"] == "tool":
+            nhac_gio = True
+            tin.append({"role": "user", "content": CHOT_GIO})
         if prompt > RUT_GON_TOKEN:
             duoi = tin[DAU_HOI_THOAI:]
             compact_history(duoi, keep_recent_tools=6, keep_images=True)
@@ -431,12 +479,12 @@ async def lam_buoc(
         try:
             res, dung = await create_completion(client, model=model, messages=tin, tools=[t for t in cong_cu if t["function"]["name"] in duoc], deadline=deadline, temperature=0.7 if lap else 0.1, pool=pool)
         except Exception as exc:
-            return await _ket_thuc(mem, buoc, BaoCao(buoc.id, "chua_xong", f"không gọi được model: {type(exc).__name__}", luot=luot), environment, deadline)
+            return await _ket_thuc(mem, buoc, BaoCao(buoc.id, "chua_xong", f"hết giờ hoặc không gọi được model ({type(exc).__name__}) trước khi báo cáo", luot=luot, het_luot=True), environment, deadline)
         prompt = getattr(getattr(res, "usage", None), "prompt_tokens", 0) or 0
         chon = res.choices[0]
         cat = chon.finish_reason == "length"
         goi_ham = [] if cat else [(c.id, c.function.name, c.function.arguments or "") for c in chon.message.tool_calls or []]
-        trajectory.record_response(step=luot, model=dung, response=res, tool_calls=[{"id": i, "name": t, "arguments": a} for i, t, a in goi_ham], elapsed_sec=time.monotonic() - bat_dau)
+        trajectory.record_response(step=len(getattr(trajectory, "steps", ())) + 1, model=dung, response=res, tool_calls=[{"id": i, "name": t, "arguments": a} for i, t, a in goi_ham], elapsed_sec=time.monotonic() - bat_dau)
         if not goi_ham:
             tin += [{"role": "assistant", "content": (chon.message.content or "")[:1500]}, {"role": "user", "content": BI_CAT if cat else NHAC_CONG_CU}]
             continue
@@ -463,7 +511,7 @@ async def lam_buoc(
         trajectory.record_tool_results([{"tool_call_id": i, "name": t, "output": r} for (i, t, _), r in zip(goi_ham, ghi)], elapsed_sec=time.monotonic() - bat_dau)
         if bao_cao is not None:
             return await _ket_thuc(mem, buoc, bao_cao, environment, deadline)
-    return await _ket_thuc(mem, buoc, BaoCao(buoc.id, "chua_xong", "hết lượt hoặc hết giờ trước khi báo cáo", luot=luot), environment, deadline)
+    return await _ket_thuc(mem, buoc, BaoCao(buoc.id, "chua_xong", "hết lượt hoặc hết giờ trước khi báo cáo", luot=luot, het_luot=True), environment, deadline)
 
 
 def _json_hop_le(tho: str) -> str:
@@ -476,11 +524,15 @@ def _json_hop_le(tho: str) -> str:
 
 async def _ket_thuc(mem: Memory, buoc: Buoc, bc: BaoCao, environment: BaseEnvironment, deadline: float) -> BaoCao:
     """Ghi kết quả vào memory cho bước sau; kiểm tệp nếu bước dừng mà chưa kiểm."""
-    if bc.trang_thai == "chua_xong" and not bc.loi_kiem and (tep := await _xem_tep(environment, buoc.tep, deadline)) is not None:
+    tep = await _xem_tep(environment, buoc.tep, deadline)
+    if bc.trang_thai == "chua_xong" and not bc.loi_kiem and tep is not None:
         bc.loi_kiem = _loi_tep(buoc, tep)
+        if bc.het_luot and buoc.tep and not bc.loi_kiem:
+            bc.ket_qua = "đã tạo đủ tệp, hết lượt hoặc hết giờ khi đang kiểm lại"
     dong = [f"[{bc.trang_thai}] {bc.ket_qua}"]
     if buoc.tep:
         dong.append(f"Tệp: {', '.join(buoc.tep)}")
     dong += [f"{ten}: {'; '.join(ds)}" for ten, ds in (("Code kiểm thấy", bc.loi_kiem), ("Giả định sai", bc.gia_dinh_sai), ("Phát hiện mới", bc.phat_hien_moi)) if ds]
+    dong += [f"Đầu tệp {p}:\n{t['chu'][:TRAN_DAU_TEP]}{' ...(còn nữa, mở tệp để lấy đủ)' if len(t['chu']) > TRAN_DAU_TEP else ''}" for p, t in (tep or {}).items() if t and p.startswith("/tmp/")]
     mem.them_ket_qua(buoc.id, f"Kết quả {buoc.id}: {buoc.muc_tieu[:80]}", "\n".join(dong))
     return bc
