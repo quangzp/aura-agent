@@ -69,7 +69,7 @@ def bao(tt_="xong", **kw):
     return [("bao_cao", {"trang_thai": tt_, "ket_qua": "đã ghi", **kw})]
 
 
-def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, them_tep="", quy_dinh="", giay=20, **kw):
+def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, them_tep="", quy_dinh="", giay=20, sua=False, **kw):
     mem = mm.Memory()
     n = mem.them_nguon("quy_che.pdf", "pdf")
     if them_tep:
@@ -83,7 +83,7 @@ def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, them_tep="", quy_dinh
     b = [Buoc("B1", "Đọc danh sách", "tinh", tep=["/tmp/a.json"]), Buoc("B2", "Xét đơn", "tinh", ["B1"], can_du_lieu=["#Q01"], tep=list(tep), so_muc=so_muc)]
     mem.them_ket_qua("B1", "danh sách", "KẾT QUẢ B1")
     gia, log, env = Gia(*tra), Log(), env or Env()
-    bc = asyncio.run(tt.lam_buoc(mem, Plan(b), b[1], de=f"Ghi {RA}", environment=env, client=gia, pool=ModelPool(["x/v-swift"]), model="x/v-swift", model_chon="x/v-flash", trajectory=log, deadline=time.monotonic() + giay, **kw))
+    bc = asyncio.run(tt.lam_buoc(mem, Plan(b, sua_phan_mem=sua), b[1], de=f"Ghi {RA}", environment=env, client=gia, pool=ModelPool(["x/v-swift"]), model="x/v-swift", model_chon="x/v-flash", trajectory=log, deadline=time.monotonic() + giay, **kw))
     return bc, gia, log, mem
 
 
@@ -252,6 +252,7 @@ def test_lap_tinh():
     env.ra = f"[Kiểm sổ] {lt.CHUA_DAT}: dòng loại 'đơn' chứa danh sách"
     log = lam(tinh, bao("bat_thuong"), quy_dinh=QD, env=env, giay=200)[2]
     assert lt.GHI_LAI in log.kq[0] and lt.XONG not in log.kq[0]
+    assert "tinh" not in [t["function"]["name"] for t in lam(bao("bat_thuong"), quy_dinh=QD, sua=True)[1].kw[0]["tools"]]
     # Dùng `tinh` chỉ để xem dữ liệu thì chưa tính là đã làm.
     log = lam([("tinh", {"script": "print(1)"})], ghi, bao("bat_thuong"), quy_dinh=QD, giay=200)[2]
     assert lt.MOI_XEM in log.kq[0] and log.kq[1].startswith(lt.CHUA_LAP)

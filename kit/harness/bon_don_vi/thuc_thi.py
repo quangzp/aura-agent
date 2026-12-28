@@ -389,8 +389,8 @@ async def lam_buoc(
     huong_dan_web = await _nap_web(environment, deadline) if web else ""
     (ds_tep, bang), thu_vien = await _liet_ke(environment, deadline), await _nap_thu_vien(environment, deadline)
 
-    # Nhiều quy định thì script tính phải theo kiểu ghi sổ (lap_tinh.py).
-    ve = lap_tinh.cac_ve(mem) if thu_vien and buoc.tep and (tron_bai or buoc.loai == "tinh") else {}
+    # Nhiều quy định thì script tính phải theo kiểu ghi sổ (lap_tinh.py). Bài sửa phần mềm xét từng yêu cầu, không cộng số liệu.
+    ve = lap_tinh.cac_ve(mem) if thu_vien and buoc.tep and not plan.sua_phan_mem and (tron_bai or buoc.loai == "tinh") else {}
     lap_truoc = lap_tinh.can_lap(ve)
 
     def rut(chu: str) -> str:
