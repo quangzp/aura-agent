@@ -26,11 +26,12 @@ def test_giai_ma():
 
 
 def test_ten_bang(d):
-    cu, cb.doc_bang_tra = cb.doc_bang_tra, lambda: {"VISCII": {"e5": "ồ"}}
+    cu, cb.doc_bang_tra = cb.doc_bang_tra, lambda: {"VISCII": {"e5": "ồ"}, "VNI (2 byte)": {"e5": "x"}}
     try:
         (d / "a.csv").write_bytes(b"ten\nH\xe5\n")
         assert cb.giai_ma(b"H\xe5", "VISCII") == "Hồ" == cb.doc_csv(d / "a.csv", bang="VISCII")[0]["ten"]
-        assert "VISCII" in loi(cb.giai_ma, b"x", "TCVN3")
+        assert cb.giai_ma(b"\xe5", "VNI") == "x"
+        assert "không có" in loi(cb.giai_ma, b"x", "TCVN3") and "nhiều" in loi(cb.giai_ma, b"x", "V") and "không có" in loi(cb.giai_ma, b"x", "")
     finally:
         cb.doc_bang_tra = cu
 

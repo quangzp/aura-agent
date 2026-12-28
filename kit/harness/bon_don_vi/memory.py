@@ -14,6 +14,7 @@ import re
 import tempfile
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -254,17 +255,21 @@ class Memory:
     async def chon_goi(
         self, *, can_biet: list[str], can_du_lieu: list[str] = (), don_vi: str = "thuc_thi", tran: int | None = None,
         client: AsyncOpenAI | None = None, pool: ModelPool | None = None, model: str = "", deadline: float = 0.0,
-        trajectory: TrajectoryLogger | None = None,
+        trajectory: TrajectoryLogger | None = None, ca_bai: bool = False, rut: Callable[[str], str] = str,
     ) -> Goi:
-        """Cấp dữ liệu cho một bước. Memory nhỏ thì đưa hết; lớn thì lấy mã đã biết, rồi khớp từ khóa, còn thiếu mới hỏi model."""
+        """Cấp dữ liệu cho một bước. Memory nhỏ thì đưa hết; lớn thì lấy mã đã biết, rồi khớp từ khóa, còn thiếu mới hỏi model.
+
+        `ca_bai`: bước này làm trọn bài nên cần mọi thứ, miễn là vừa trần. `rut` rút gọn nguyên văn từng mục trước khi tính chỗ.
+        """
         tran = tran or TRAN_GOI[don_vi]
         luu_y = kinh_nghiem.lay(don_vi, " ".join(can_biet))
         ma_la = [m if m.startswith("#") else f"#{m}" for m in can_du_lieu]
         khong_thay = [m for m in ma_la if m not in self.muc]
         chon = [m for m in ma_la if m in self.muc]
         het = [m.ma for m in self.muc.values() if not m.bi_thay_boi]
-        if self.nho() and self._phan_co_dinh() + self.tong_token() <= tran - kinh_nghiem.TRAN_LUU_Y:
-            return self._dong_goi(het, khong_thay, tran, False, luu_y)
+        tong = sum(uoc_token(rut(self.muc[m].day_du())) for m in het)
+        if (ca_bai or self.nho()) and self._phan_co_dinh() + tong <= tran - kinh_nghiem.TRAN_LUU_Y:
+            return self._dong_goi(het, khong_thay, tran, False, luu_y, rut)
         thieu: list[str] = []
         for y in can_biet:
             hang = self._xep_hang(y)
@@ -297,13 +302,13 @@ class Memory:
         khong_thay += thieu
         for y in thieu:
             chon += [ma for ma, d in self._xep_hang(y)[:2] if d > 0.2]
-        return self._dong_goi(self._mo_rong(list(dict.fromkeys(chon))), khong_thay, tran, dung_model, luu_y)
+        return self._dong_goi(self._mo_rong(list(dict.fromkeys(chon))), khong_thay, tran, dung_model, luu_y, rut)
 
     def _phan_co_dinh(self) -> int:
         """Token của map, tiêu đề các phần và danh sách mục không đưa vào."""
         return uoc_token(self.map()) + 300
 
-    def _dong_goi(self, ma: list[str], khong_thay: list[str], tran: int, dung_model: bool, luu_y: str = "") -> Goi:
+    def _dong_goi(self, ma: list[str], khong_thay: list[str], tran: int, dung_model: bool, luu_y: str = "", rut: Callable[[str], str] = str) -> Goi:
         # Ràng buộc trước, dữ liệu sau; hết chỗ thì dữ liệu và bối cảnh chỉ còn tên.
         thu_tu = sorted(ma, key=lambda m: self.muc[m].loai not in RANG_BUOC)
         than: list[str] = []
@@ -314,7 +319,7 @@ class Memory:
         vuot = False
         for x in thu_tu:
             m = self.muc[x]
-            chu = m.day_du()
+            chu = rut(m.day_du())
             if dung + uoc_token(chu) > tran:
                 vuot = vuot or m.loai in RANG_BUOC
                 ten.append(x)

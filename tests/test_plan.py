@@ -78,7 +78,7 @@ def test_muc_buoc_tinh():
 
 
 def test_bat_loi():
-    assert "tối đa 8" in loi(lambda b: b.extend(buoc(f"C{i}", "tinh") for i in range(6)))
+    assert "tối đa 6" in loi(lambda b: b.extend(buoc(f"C{i}", ("tinh", "ghi")[i % 2], muc="thap") for i in range(6)))
     assert "/app/output/answer.json" in loi(lambda b: b[2].update(tep=[]))
     assert "đứng trước" in loi(lambda b: b[0].update(phu_thuoc=["B3"]))
     assert "trùng id" in loi(lambda b: b[1].update(id="B1"))
@@ -99,10 +99,7 @@ def test_bat_loi():
         buoc("B3", "tinh", ["B2"], "thap"), buoc("B4", "tinh", ["B2", "B3"], "vua", tep=["/app/output/answer.json"]),
     ]}
     p = pl.doc_plan(d, mem_mau(web=False))
-    assert p.loi == [] and [(b.id, b.phu_thuoc) for b in p.buoc] == [("B1", []), ("B3", ["B1"]), ("B4", ["B1", "B3"])]
-    assert all("việc B2" in b.muc_tieu and b.can_biet == ["bảng mã"] for b in p.buoc[1:])
-    d["buoc"][1]["muc_suy_luan"] = "thap"
-    assert len(pl.doc_plan(d, mem_mau(web=False)).buoc) == 4
+    assert p.loi == [] and [(b.id, b.phu_thuoc, b.can_biet) for b in p.buoc] == [("B1", [], ["bảng mã"])] and "việc B2" not in p.buoc[0].muc_tieu
     d = {"buoc": [buoc("B1", "tinh", muc="tat", tep=["/app/output/answer.json"])], "khong_lien_quan": {"N3": "đề không cần"}}
     assert pl.doc_plan(d, mem_mau()).loi == []
     # Ghi mà cả chuỗi trước nó không ai suy luận; suy luận ở bước xa hơn thì được.
@@ -142,10 +139,33 @@ def test_gop_buoc_chep_tep():
     d["buoc"].append(buoc("B4", "ghi", ["B3"], **chep))
     p = pl.doc_plan(d, mem_mau())
     assert p.loi == [] and [b.id for b in p.buoc] == ["B1", "B2", "B3"] and p.buoc[2].tep == [ra]
-    # Còn bước khác phụ thuộc, hoặc bước cuối có suy luận, thì để nguyên.
-    d["buoc"][3]["phu_thuoc"] = ["B2"]
-    assert len(pl.doc_plan(d, mem_mau()).buoc) == 4
-    d["buoc"][3].update(phu_thuoc=["B3"], muc_suy_luan="tat")
+
+
+def test_gop_buoc_vun():
+    ra = ["/app/output/a.csv", "/app/output/answer.json"]
+    # Bài chỉ có tệp: chia thế nào cũng về một bước, đủ tệp kết quả, mức suy luận cao nhất.
+    d = {"buoc": [
+        buoc("B1", "tinh", muc="thap", tep=["/tmp/a.json"], kiem="có /tmp/a.json", can_du_lieu=["#Q01"]), buoc("B2", "tinh", muc="vua", tep=["/tmp/b.json"], can_biet=["sổ duyệt"]),
+        buoc("B3", "tinh", ["B1", "B2"], "thap", tep=[ra[0]], kiem="đủ dòng"), buoc("B4", "ghi", ["B1"], tep=[ra[1]], kiem="đúng dạng", so_muc=5),
+    ]}
+    mem = mem_mau(web=False)
+    mem.dau_ra = ra
+    p = pl.doc_plan(d, mem)
+    b = p.buoc[0]
+    assert p.loi == [] and len(p.buoc) == 1 and (b.id, b.loai, b.phu_thuoc, b.muc_suy_luan, b.tep, b.so_muc) == ("B1", "tinh", [], "vua", ra, None)
+    assert "/tmp" not in b.kiem and "đủ dòng" in b.kiem and b.can_biet == ["sổ duyệt"]
+    # Ảnh chưa đọc được cũng không cần bước riêng.
+    mem.them_nguon("/app/files/a.png", "ảnh", trang_thai="CHƯA ĐỌC")
+    assert pl.doc_plan(d, mem).loi == [] and len(pl.doc_plan(d, mem).buoc) == 1
+    # Có phần mềm: gộp bước cùng loại đứng liền nhau, không gộp quyết định với thao tác; tệp quyết định cho bước ghi được giữ.
+    d = {"buoc": [
+        buoc("B1", "doc", nguon=["N3"]), buoc("B2", "doc", ["B1"], nguon=["N3"]), buoc("B3", "tinh", ["B2"], "thap", tep=["/tmp/x.json"]), buoc("B4", "tinh", ["B1", "B3"], "thap", tep=["/tmp/qd.json"]),
+        buoc("B5", "ghi", ["B4"], "tat"), buoc("B6", "ghi", ["B5", "B3"]), buoc("B7", "tinh", ["B6"], tep=[ra[1]]),
+    ]}
+    p = pl.doc_plan(d, mem_mau())
+    assert p.loi == [] and [(b.id, b.loai, b.phu_thuoc, b.tep) for b in p.buoc] == [("B1", "doc", [], []), ("B3", "tinh", ["B1"], ["/tmp/qd.json"]), ("B5", "ghi", ["B3"], [ra[1]])], p.buoc
+    # Phải thao tác rồi mới đọc tiếp được thì vẫn là các bước riêng.
+    d = {"buoc": [buoc("B1", "doc", nguon=["N3"]), buoc("B2", "ghi", ["B1"], "thap"), buoc("B3", "doc", ["B2"], nguon=["N3"]), buoc("B4", "tinh", ["B3"], "thap", tep=[ra[1]])]}
     assert len(pl.doc_plan(d, mem_mau()).buoc) == 4
 
 

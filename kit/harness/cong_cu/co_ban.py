@@ -26,15 +26,16 @@ def doc_bang_tra(tep=TEP_BANG_TRA):
 def giai_ma(data, bang):
     """Đổi bytes ra chữ theo `bang` {"61 f9": "á", "e5": "ồ"}: khớp 2 byte trước, rồi 1 byte, rồi ASCII.
 
-    `bang` cũng có thể là tên một bảng trong doc_bang_tra(). Byte không có trong bảng thành ký tự U+FFFD.
+    `bang` cũng có thể là tên một bảng trong doc_bang_tra(), hoặc phần đầu tên nếu chỉ khớp một bảng. Byte không có trong bảng thành ký tự U+FFFD.
     """
     if not isinstance(data, (bytes, bytearray)):
         raise TypeError("giai_ma cần bytes: mở tệp bằng open(tệp, 'rb')")
     if isinstance(bang, str):
         co = doc_bang_tra()
-        if bang not in co:
-            raise ValueError(f"không có bảng {bang!r}; các bảng: {list(co)}")
-        bang = co[bang]
+        khop = [bang] if bang in co else [k for k in co if bang and k.startswith(bang)]
+        if len(khop) != 1:
+            raise ValueError(f"{'nhiều' if khop else 'không có'} bảng {bang!r}; các bảng: {list(co)}")
+        bang = co[khop[0]]
     tra = {bytes.fromhex(k): v for k, v in bang.items()}
     dai = sorted({len(k) for k in tra}, reverse=True)
     ra, i = [], 0

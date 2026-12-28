@@ -18,11 +18,13 @@ if TYPE_CHECKING:
     from ..trajectory import TrajectoryLogger
     from .memory import Memory
 
-MAX_BUOC = 8
+MAX_BUOC = 6
 MAX_TOKENS = 3000
 # doc: lấy dữ liệu từ nguồn chưa đọc. tinh: ra kết quả, kể cả ghi tệp. ghi: thao tác làm thay đổi phần mềm, thường không hoàn tác được.
 LOAI = ("doc", "tinh", "ghi")
 MUC = ("bo_qua", "tat", "thap", "vua")
+# Loại nguồn mà thao tác lên nó có thể không hoàn tác được.
+PHAN_MEM = ("phần mềm web", "màn hình")
 # Loại mục mà bước nào đó phải nhận trách nhiệm khi memory lớn.
 PHAI_GAN = {"quy_dinh", "ngoai_le", "dinh_nghia", "yeu_cau", "dinh_dang", "chua_phan_loai"}
 
@@ -66,12 +68,13 @@ class Plan:
 LOI_NHAC = """Bạn là trợ lý lập kế hoạch. Bạn chỉ sắp xếp công việc thành các bước; người khác sẽ giải nội dung và thực hiện. Không tự kết luận kết quả của bài, không viết code.
 
 ## Chia bước
-- Một bước là một kết quả kiểm tra được. Gộp việc cùng loại, cùng quy định vào một bước (xét 20 phiếu là một bước). Không tách "đọc quy định" thành bước: quy định đã có trong memory và được cấp sẵn cho bước cần nó.
-- Mỗi bước tốn thêm vài lượt gọi model, nên dùng ít bước nhất có thể: việc chỉ có tệp thường 1-2 bước, việc trên phần mềm thường 3-4, tối đa {max_buoc}. Bài dài có hai mảng quy định khác hẳn nhau và kết quả giữa chừng kiểm được riêng thì tách tại chỗ đó.
+- Một bước ra một kết quả dùng được ngay. Người thực hiện tự lo mọi việc nhỏ bên trong (đọc, lọc, tính, ghi tệp): đừng liệt kê chúng thành bước.
+- Bài chỉ có tệp: đúng MỘT bước `tinh`, tạo ra mọi tệp kết quả.
+- Bài có phần mềm (web, màn hình): `doc` lấy dữ liệu, `tinh` quyết định, `ghi` thao tác; mỗi loại một bước. Chỉ thêm bước khi phải thao tác xong mới có dữ liệu cho phần sau. Tối đa {max_buoc} bước.
 - Có ba loại bước:
-  - `doc`: lấy dữ liệu từ nguồn ghi CHƯA ĐỌC trong map; ghi mã nguồn vào `nguon`. Lấy trọn những gì các bước sau cần, kể cả đối tượng được nhắc tới trong dữ liệu vừa đọc. Nguồn đã đọc thì không có bước `doc`: bước nào cần tự mở tệp.
+  - `doc`: lấy dữ liệu từ nguồn ghi CHƯA ĐỌC trong map; ghi mã nguồn vào `nguon`. Lấy trọn những gì các bước sau cần, kể cả đối tượng được nhắc tới trong dữ liệu vừa đọc.
   - `tinh`: áp quy định vào dữ liệu để ra kết quả hoặc quyết định, rồi ghi luôn tệp kết quả trong cùng bước.
-  - `ghi`: thao tác làm thay đổi phần mềm (gửi, duyệt, sửa, hủy, đóng). Nhiều thao tác không hoàn tác được, nên phải tách riêng và phụ thuộc bước quyết định. Các thao tác cùng phần mềm gộp vào một bước.
+  - `ghi`: thao tác làm thay đổi phần mềm (gửi, duyệt, sửa, hủy, đóng). Nhiều thao tác không hoàn tác được, nên phải tách riêng và phụ thuộc bước quyết định.
 - Tệp kết quả báo lại việc đã làm trên phần mềm thì ghi trong chính bước `ghi` cuối cùng, sau khi thao tác xong.
 
 ## Mức suy luận của bước (phân vân thì chọn mức thấp hơn; nghĩ nhiều ở việc đơn giản chỉ làm rườm rà)
@@ -177,6 +180,51 @@ def _chua_doc(mem: Memory) -> list[str]:
     return [n.ma for n in mem.nguon.values() if n.trang_thai.startswith("CHƯA ĐỌC")]
 
 
+def _co_phan_mem(mem: Memory) -> bool:
+    return any(n.loai in PHAN_MEM for n in mem.nguon.values())
+
+
+def _gop(ds: list[Buoc]) -> Buoc:
+    """Dồn các bước liền nhau thành một. Tệp tạm chỉ giữ của bước cuối: tệp tạm ở giữa là chuyện nội bộ."""
+    if len(ds) == 1:
+        return ds[0]
+    cuoi, ids = ds[-1], {x.id for x in ds}
+    noi = lambda k: list(dict.fromkeys(v for x in ds for v in getattr(x, k)))
+    tep = [t for t in noi("tep") if not t.startswith("/tmp/") or t in cuoi.tep]
+    bo = [t for t in noi("tep") if t not in tep]
+    nang = max(ds, key=lambda x: MUC.index(x.muc_suy_luan))
+    dem = [x.so_muc for x in ds if x.tep == tep and x.so_muc is not None]
+    return Buoc(
+        ds[0].id, "; ".join(dict.fromkeys(x.muc_tieu.rstrip(". ;") for x in ds)), cuoi.loai, [p for p in noi("phu_thuoc") if p not in ids], noi("nguon"),
+        nang.muc_suy_luan, nang.ly_do_muc, noi("can_biet"), noi("can_du_lieu"), noi("gia_dinh"), tep, dem[-1] if len(tep) == 1 and dem else None,
+        # Câu kiểm nhắc tới tệp tạm đã bỏ thì không còn nghĩa.
+        "; ".join(dict.fromkeys(x.kiem.rstrip(". ;") for x in ds if x.kiem and not any(t in x.kiem for t in bo))) or cuoi.kiem,
+    )
+
+
+def _gop_buoc(b: list[Buoc], co_phan_mem: bool) -> list[Buoc]:
+    """Chỉ giữ ranh giới có lý do: đọc phần mềm, quyết định, thao tác lên phần mềm. Bài chỉ có tệp thì làm một bước ra kết quả luôn."""
+    nhom: list[list[Buoc]] = []
+    for x in b:
+        t = nhom[-1] if nhom else None
+        # Việc cơ học ngay sau thao tác, như ghi tệp báo lại, thuộc luôn bước thao tác.
+        if t and (not co_phan_mem or x.loai == t[-1].loai or (t[-1].loai == "ghi" and x.loai == "tinh" and x.muc_suy_luan == "bo_qua")):
+            x.loai = t[-1].loai if co_phan_mem else "tinh"
+            t.append(x)
+        else:
+            nhom.append([x])
+    ra = [_gop(ds) for ds in nhom]
+    moi = {x.id: y.id for ds, y in zip(nhom, ra) for x in ds}
+    for y in ra:
+        y.phu_thuoc = list(dict.fromkeys(moi.get(p, p) for p in y.phu_thuoc))
+    if not co_phan_mem:
+        for y in ra:
+            y.loai = "tinh"
+            if any(not t.startswith("/tmp/") for t in y.tep):
+                y.tep = [t for t in y.tep if not t.startswith("/tmp/")]
+    return ra
+
+
 def chinh_plan(plan: Plan, mem: Memory) -> None:
     """Những chỗ code tự sửa được, khỏi tốn một lượt gọi model."""
     b = plan.buoc
@@ -186,30 +234,18 @@ def chinh_plan(plan: Plan, mem: Memory) -> None:
         if x.loai != "doc" or chua & set(x.nguon):
             continue
         x.loai = "tinh"
-        # Chỉ mở tệp, không phải nghĩ gì: dồn vào các bước dùng nó.
+        # Chỉ mở tệp, không phải nghĩ gì: bỏ bước, các bước dùng nó tự mở.
         sau = [y for y in b if x.id in y.phu_thuoc]
         if x.muc_suy_luan in ("bo_qua", "tat") and sau and not set(x.tep) & set(mem.dau_ra):
             for y in sau:
-                y.muc_tieu = f"{x.muc_tieu.rstrip('.')}. Rồi: {y.muc_tieu}"
                 y.phu_thuoc = list(dict.fromkeys(k for p in y.phu_thuoc for k in (x.phu_thuoc if p == x.id else [p])))
                 for k in ("can_biet", "can_du_lieu", "gia_dinh"):
                     setattr(y, k, list(dict.fromkeys(getattr(x, k) + getattr(y, k))))
             b.remove(x)
-    # Bước cuối chỉ chép kết quả ra tệp thì gộp vào bước trước. Có phần mềm trong bài thì chỉ gộp vào một bước `ghi`,
-    # vì không chắc bước cuối có thao tác lên phần mềm hay không, và thao tác thì phải tách khỏi bước quyết định.
-    while len(b) > 1 and (x := b[-1]).muc_suy_luan in (("bo_qua",) if chua else ("bo_qua", "tat")) and x.loai != "doc" and x.tep and set(x.tep) <= set(mem.dau_ra):
-        t = b[-2]
-        if x.phu_thuoc != [t.id] or t.loai == "doc" or (chua and t.loai != "ghi"):
-            break
-        t.tep = [k for k in t.tep if not k.startswith("/tmp/") and k not in x.tep] + x.tep
-        t.so_muc = x.so_muc if len(t.tep) == 1 else None
-        # Không chép câu của bước cuối: nó hay nói "chuyển từ tệp tạm sang", mà tệp tạm không còn nữa.
-        t.muc_tieu = f"{t.muc_tieu.rstrip('.')}. Ghi kết quả ra {', '.join(x.tep)}."
-        # Tệp tạm của bước trước không còn cần nữa, nên bỏ luôn câu kiểm nhắc tới nó.
-        t.kiem = x.kiem if "/tmp/" in t.kiem or not t.kiem else f"{t.kiem.rstrip('.')}. {x.kiem}"
-        for k in ("can_biet", "can_du_lieu", "gia_dinh"):
-            setattr(t, k, list(dict.fromkeys(getattr(t, k) + getattr(x, k))))
-        b.pop()
+    b[:] = _gop_buoc(b, _co_phan_mem(mem))
+    if len(b) == 1 and not _co_phan_mem(mem):
+        b[0].tep = list(dict.fromkeys(b[0].tep + mem.dau_ra))
+        b[0].so_muc = b[0].so_muc if len(b[0].tep) == 1 else None
     lam = [x for x in b if x.loai != "doc"]
     if not lam:
         return
@@ -246,7 +282,8 @@ def kiem_plan(plan: Plan, mem: Memory) -> list[str]:
     chua = _chua_doc(mem)
     dau_ghi = next((i for i, x in enumerate(b) if x.loai == "ghi"), len(b))
     da_doc = {n for x in b[:dau_ghi] if x.loai == "doc" for n in x.nguon} | set(plan.khong_lien_quan)
-    if sot := [n for n in chua if n not in da_doc]:
+    # Bài chỉ có tệp thì chỉ có một bước, bước đó tự mở tệp chưa đọc.
+    if _co_phan_mem(mem) and (sot := [n for n in chua if n not in da_doc]):
         loi.append(f"nguồn {', '.join(sot)} CHƯA ĐỌC: cần bước `doc` ghi mã đó trong `nguon`, trước mọi bước `ghi`; không cần đọc thì ghi vào `khong_lien_quan` kèm lý do")
     return loi
 
@@ -265,6 +302,8 @@ def to_tien(x: Buoc, theo_id: dict[str, Buoc]) -> set[str]:
 def plan_du_phong(mem: Memory) -> Plan:
     """Khi model không ra plan nào: đọc nguồn còn thiếu, quyết định, rồi ghi."""
     moi = [m.ma for m in mem.muc.values() if m.loai in PHAI_GAN and not m.bi_thay_boi]
+    if not _co_phan_mem(mem):
+        return Plan([Buoc("B1", "Làm trọn yêu cầu của đề, ghi đủ tệp kết quả", "tinh", [], [], "vua", can_du_lieu=moi, tep=list(mem.dau_ra), kiem="mỗi yêu cầu của đề có kết quả, đúng dạng")], du_phong=True)
     buoc: list[Buoc] = []
     if chua := [n for n in mem.nguon.values() if n.trang_thai.startswith("CHƯA ĐỌC")]:
         buoc.append(Buoc("B1", f"Lấy toàn bộ dữ liệu cần cho đề từ: {', '.join(n.ten for n in chua)}", "doc", [], [n.ma for n in chua], "bo_qua", kiem="đã lấy đủ mọi trang, mọi mục"))

@@ -233,6 +233,23 @@ def test_chon_goi():
     assert g.khong_thay == ["#Q99", "lãi suất ngân hàng"] and "CHƯA THẤY" in g.chu
 
 
+def test_ca_bai_va_rut():
+    mem = mm.Memory()
+    n = mem.them_nguon("a.pdf", "pdf")
+    mem.them_muc("quy_dinh", n.ma, "bảng mã", "BẢNG " * 2000)
+    for i in range(6):
+        mem.them_muc("quy_dinh", n.ma, f"điều {i}", f"NỘI DUNG {i} " + "chữ " * 300)
+    lay = lambda **kw: asyncio.run(mem.chon_goi(can_biet=[], can_du_lieu=list(mem.muc), **kw))
+    # Bảng lớn đẩy quy định ra ngoài; rút trước khi tính chỗ thì đủ cả.
+    assert lay().vuot_tran and "NỘI DUNG 5" not in lay().chu
+    rut = lambda chu: chu.replace("BẢNG " * 2000, "(bảng)")
+    g = lay(rut=rut)
+    assert not g.vuot_tran and "NỘI DUNG 5" in g.chu and "(bảng)" in g.chu
+    # Bước làm cả bài: đưa hết khi vừa, dù không nêu mã nào; bước thường thì không.
+    con = lambda **kw: asyncio.run(mem.chon_goi(can_biet=[], rut=rut, **kw))
+    assert "NỘI DUNG 5" in con(ca_bai=True).chu and not con(ca_bai=True).chua_dua and "NỘI DUNG 5" not in con().chu
+
+
 def test_cung_dieu():
     mem = mm.Memory()
     n = mem.them_nguon("huong_dan.txt", "văn bản")

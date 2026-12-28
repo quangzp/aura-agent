@@ -75,15 +75,18 @@ Từ giây 480, bỏ qua mọi bước xét plan: thực thi ghi kết quả đa
 
 ### 4.1. Chia bước
 
-Một bước là **một kết quả kiểm tra được**, đủ để báo xong, chưa xong hay bất thường. Mỗi bước tốn thêm vài lượt gọi, nên càng ít càng tốt: bài chỉ có tệp thường 1–2 bước, bài trên phần mềm thường 3–4, **tối đa 8**.
+Một bước ra **một kết quả dùng được ngay**. Việc nhỏ bên trong (đọc, lọc, tính, ghi tệp) là chuyện của thực thi, plan không chia hộ: chia nhỏ thì bước nào cũng đọc và tính lại từ đầu, mà bước đầu thường đã làm xong cả bài.
+
+- **Bài chỉ có tệp: đúng một bước**, ra mọi tệp kết quả. Thực thi được xem nguyên đề.
+- **Bài có phần mềm: đọc → quyết định → thao tác**, mỗi loại một bước. Chỉ thêm khi phải thao tác xong mới có dữ liệu cho phần sau, **tối đa 6**.
+
+Code ép quy tắc này: các bước cùng loại đứng liền nhau bị gộp, không trông vào model.
 
 | Loại | Việc | Quy tắc |
 |---|---|---|
 | `doc` | lấy dữ liệu từ nguồn `CHƯA ĐỌC` | nguồn đã có trong memory thì không cần bước đọc |
 | `tinh` | áp quy định, ra kết quả hoặc quyết định | ghi luôn tệp kết quả |
 | `ghi` | thao tác làm thay đổi phần mềm | **luôn tách riêng**, chỉ chạy khi các bước quyết định đã xong, vì nhiều thao tác không hoàn tác được |
-
-Việc cùng loại, cùng quy định thì gộp: xét 20 phiếu là một bước.
 
 ### 4.2. Nội dung một bước
 
@@ -108,7 +111,7 @@ Việc cùng loại, cùng quy định thì gộp: xét 20 phiếu là một bư
 - `can_biet` nói nhu cầu bằng lời, `can_du_lieu` ghi các mã plan đã biết chắc. Memory lo phần còn lại (mục 6.3).
 - `gia_dinh` chỉ ghi điều mà nếu sai thì phải đổi các bước.
 
-**Model soạn, code sửa.** Lỗi hay gặp thì code tự sửa, không tốn lượt gọi: dồn bước chỉ mở tệp hoặc chỉ chép tệp vào bước liền kề, gắn quy định bị quên vào mọi bước làm việc, bắt đối chiếu bản gốc khi nguồn có thể sai. Code không bao giờ gộp một bước có thể là thao tác vào bước quyết định. Lỗi khác thì model được sửa một lần; hỏng hẳn thì dùng plan dự phòng đọc → quyết định → ghi.
+**Model soạn, code sửa.** Lỗi hay gặp thì code tự sửa, không tốn lượt gọi: gộp bước chia vụn, gắn quy định bị quên vào mọi bước làm việc, bắt đối chiếu bản gốc khi nguồn có thể sai. Code không bao giờ gộp một bước có thể là thao tác vào bước quyết định. Lỗi khác thì model được sửa một lần; hỏng hẳn thì dùng plan dự phòng theo đúng cách chia ở 4.1.
 
 ### 4.3. Báo cáo của thực thi
 
@@ -363,5 +366,6 @@ Bài chỉ được nộp trong ngày 31/12/2026. Nếu tới tối 30/12 bản 
 | Kết quả sai mà trông bình thường | tiêu chí xong cụ thể, đối chiếu trước bước ghi |
 | `v-pro` chậm hoặc bị 429 | ít request; lỗi thì dùng `v-swift` bật suy luận |
 | Kinh nghiệm chỉ đúng với bài public, làm hại bài lạ | duyệt và thử theo quy trình ở mục 6.5 |
-| Bài đơn giản bị chậm thêm | plan 1–2 bước, bước cơ học đi thẳng tới thực thi |
+| Bài đơn giản bị chậm thêm | bài chỉ có tệp chỉ một bước |
+| Bài tệp nặng không xong trong 18 lượt của một bước | chưa đo; nếu gặp thì tăng số lượt, không chia bước |
 | Bài màn hình cần nhiều lượt | giới hạn riêng, làm sau cùng |

@@ -188,10 +188,12 @@ def test_kich_ban_xem_tep():
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "a.csv").write_text("ma,ten\n1,An\n2,Bình\n", encoding="utf-8")
         (Path(d) / "b.json").write_text('{"dong_loai": []}', encoding="utf-8")
-        p = [str(Path(d) / x) for x in ("a.csv", "b.json", "c.json")]
+        (Path(d) / "thu").mkdir()
+        (Path(d) / "thu/x.txt").write_text("abc")
+        p = [str(Path(d) / x) for x in ("a.csv", "b.json", "c.json", "thu")]
         r = subprocess.run([sys.executable, "-X", "utf8", "-", json.dumps(p)], input=tt._XEM_TEP, capture_output=True, encoding="utf-8")
         kq = json.loads(r.stdout)
-    assert kq[p[0]]["so"] == 2 and "Bình" in kq[p[0]]["chu"] and kq[p[1]]["so"] == 0 and kq[p[2]] is None
+    assert kq[p[0]]["so"] == 2 and "Bình" in kq[p[0]]["chu"] and kq[p[1]]["so"] == 0 and kq[p[2]] is None and kq[p[3]]["so"] == 1 and "x.txt (3 byte)" in kq[p[3]]["chu"]
 
 
 if __name__ == "__main__":

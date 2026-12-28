@@ -87,7 +87,7 @@ HE_THONG = f"""Bạn là người thực thi một bước trong công việc v�
 # Mô tả đưa cho model; phải khớp cong_cu/co_ban.py.
 THU_VIEN = """## Thư viện `co_ban` (dùng ngay: `from co_ban import *`)
 Chỉ làm việc cơ học và không đoán: giá trị không rõ thì ValueError. Chọn bảng mã, chọn dòng, áp quy định là việc của script.
-- doc_csv(tệp, bang=None, ma="utf-8-sig", ngan=",", tieu_de=True) -> list dict chuỗi nguyên văn, kèm `_tep` (tên tệp), `_dong` (số dòng trong tệp, dòng đầu = 1), `_loi` ("" nếu ổn; có byte không giải mã được hoặc lệch số ô thì nói rõ). `bang`: tên một bảng tra, để giải mã tệp không phải UTF-8.
+- doc_csv(tệp, bang=None, ma="utf-8-sig", ngan=",", tieu_de=True) -> list dict chuỗi nguyên văn, kèm `_tep` (tên tệp), `_dong` (số dòng trong tệp, dòng đầu = 1), `_loi` ("" nếu ổn; có byte không giải mã được hoặc lệch số ô thì nói rõ). `bang`: tên một bảng tra (phần đầu tên cũng được nếu chỉ khớp một bảng), để giải mã tệp không phải UTF-8.
 - doc_xlsx(tệp, sheet=None, vung="A10:G67", tieu_de=True) -> list dict giữ kiểu của ô, kèm `_dong`; ô trống là None. tieu_de=False thì khóa là "A", "B"...
 - doc_bang_tra() -> {tên bảng: {khóa: giá trị}} đã tách từ tài liệu. giai_ma(bytes, "tên bảng") -> chữ, khớp 2 byte trước rồi 1 byte; byte lạ thành U+FFFD.
 - doi_ngay(x, thu_tu="dmy") -> datetime.date từ 05/03/2026, 5-3-2026, 2026-03-05 hoặc ô ngày; ngày không có thật thì ValueError.
@@ -109,6 +109,12 @@ _XEM_TEP = r"""
 import csv, hashlib, json, os, sys
 ra = {}
 for p in json.loads(sys.argv[1]):
+    if os.path.isdir(p):
+        # Kết quả là thư mục: nội dung là danh sách tệp bên trong.
+        ds = sorted(os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs)
+        chu = "\n".join(f"{os.path.relpath(x, p)} ({os.path.getsize(x)} byte)" for x in ds)
+        ra[p] = {"byte": len(ds), "so": len(ds), "ma": hashlib.sha1(chu.encode()).hexdigest(), "chu": chu[:20000]}
+        continue
     if not os.path.isfile(p):
         ra[p] = None
         continue
@@ -309,10 +315,13 @@ def _chuoi(v: Any) -> list[str]:
     return [str(x).strip() for x in v if str(x).strip()]
 
 
-def _loi_nhac(plan: Plan, buoc: Buoc, goi: Goi, chi_dan: ChiDan | None, tep: str, bang: str, thu_vien: str) -> str:
+def _loi_nhac(de: str, plan: Plan, buoc: Buoc, goi: Goi, chi_dan: ChiDan | None, tep: str, bang: str, thu_vien: str) -> str:
     theo_id = {b.id: b for b in plan.buoc}
     truoc = [f"- {k}: {theo_id[k].muc_tieu}{f' (tệp: {', '.join(theo_id[k].tep)})' if theo_id[k].tep else ''}" for k in theo_id if k in to_tien(buoc, theo_id)]
     phan = ["## Bước của bạn\n" + in_buoc(buoc)]
+    # Một mình làm cả bài thì phải thấy nguyên đề; làm một phần thì không, để khỏi làm lấn sang bước khác.
+    if len(plan.buoc) == 1:
+        phan.append(f"## Đề bài\n{de.strip()}")
     if truoc:
         phan.append("## Các bước đã xong trước đó\n" + "\n".join(truoc))
     phan.append("## Chỉ dẫn\n" + (chi_dan.chu() if chi_dan else _KHONG_CHI_DAN))
@@ -322,7 +331,7 @@ def _loi_nhac(plan: Plan, buoc: Buoc, goi: Goi, chi_dan: ChiDan | None, tep: str
         phan.append(thu_vien)
     if bang:
         phan.append(f"## Bảng tra đã tách sẵn, lấy bằng doc_bang_tra() hoặc tham số `bang`\nKhóa và giá trị đều là chuỗi. Đã đủ mọi cặp trong tài liệu.\n{bang}")
-    phan.append(_rut_bang_tra(goi.chu, bang) if bang and thu_vien else goi.chu)
+    phan.append(goi.chu)
     return "\n\n".join(phan)
 
 
@@ -336,11 +345,15 @@ async def lam_buoc(
     `dau_vao` là `verify.snapshot` chụp lúc đầu bài, để biết tệp đầu vào có bị sửa không. `model_doc` chép chữ PDF scan.
     """
     bat_dau = time.monotonic()
-    goi = await mem.chon_goi(can_biet=buoc.can_biet, can_du_lieu=ma_can(mem, plan, buoc), client=client, pool=pool, model=model_chon, deadline=deadline, trajectory=trajectory)
+    (ds_tep, bang), thu_vien = await _liet_ke(environment, deadline), await _nap_thu_vien(environment, deadline)
+
+    def rut(chu: str) -> str:
+        return _rut_bang_tra(chu, bang) if bang and thu_vien else chu
+
+    goi = await mem.chon_goi(ca_bai=len(plan.buoc) == 1, rut=rut, can_biet=buoc.can_biet, can_du_lieu=ma_can(mem, plan, buoc), client=client, pool=pool, model=model_chon, deadline=deadline, trajectory=trajectory)
     cong_cu = [*CONG_CU, *(CONG_CU_NHO if goi.chua_dua else []), BAO_CAO]
     co = {t["function"]["name"] for t in cong_cu}
-    (ds_tep, bang), thu_vien = await _liet_ke(environment, deadline), await _nap_thu_vien(environment, deadline)
-    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG}, {"role": "user", "content": _loi_nhac(plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien)}]
+    tin: list[dict[str, Any]] = [{"role": "system", "content": HE_THONG}, {"role": "user", "content": _loi_nhac(de, plan, buoc, goi, chi_dan, ds_tep, bang, thu_vien)}]
     de_buoc = _de_cua_buoc(de, mem, buoc)
     loi_lap = ErrorTracker()
     doc_cache: dict[tuple[str, int], str] = {}
@@ -400,9 +413,7 @@ async def lam_buoc(
             da_doc_kem = True
             if kem := await _doc_kem(environment, p, deadline):
                 ra += f"\n[Kèm luôn các tệp chữ còn lại, không cần mở lại]\n{kem}\n[Đã đủ các tệp chữ. Lượt tới viết script.]"
-        if bang and thu_vien and isinstance(ra, str):
-            ra = _rut_bang_tra(ra, bang)
-        return ra, None
+        return (rut(ra) if isinstance(ra, str) else ra), None
 
     while luot < tran_luot and deadline - time.monotonic() > 5:
         luot += 1
