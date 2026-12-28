@@ -51,7 +51,9 @@ class DieuPhoi:
     bat_dau: float
     model: str
     model_nhanh: str
-    model_manh: str | None = None  # None: bỏ đơn vị suy luận, thực thi tự áp quy định
+    model_manh: str | None = None  # None: bỏ hẳn đơn vị suy luận
+    # False: thực thi tự áp quy định, suy luận chỉ vào khi bước hỏng.
+    giai_truoc: bool = False
     bao_cao: list[BaoCao] = field(default_factory=list)
     so_xet: int = 0
 
@@ -62,7 +64,7 @@ class DieuPhoi:
         return time.monotonic() < self.han(giay)
 
     async def _chi_dan(self, buoc: Buoc, han: float) -> ChiDan | None:
-        if self.model_manh is None:
+        if self.model_manh is None or not self.giai_truoc:
             return None
         return await suy_luan.giai_buoc(self.mem, self.plan, buoc, model=self.model_manh, moi_truong=self._moi_truong(), **self._chung(han))
 
@@ -163,7 +165,7 @@ def dieu_kien_xet(bc: BaoCao, buoc: Buoc, lan: int, duoc: bool) -> list[str]:
 
 async def lam_bai(
     *, instruction: str, environment: BaseEnvironment, client: AsyncOpenAI, pool: ModelPool, trajectory: TrajectoryLogger,
-    model: str, model_nhanh: str, model_manh: str | None,
+    model: str, model_nhanh: str, model_manh: str | None, giai_truoc: bool = False,
 ) -> DieuPhoi:
     bat_dau = time.monotonic()
     han = bat_dau + HAN_CHUNG
@@ -171,6 +173,6 @@ async def lam_bai(
     chung = {"client": client, "pool": pool, "trajectory": trajectory}
     mem = await dung_memory(environment, instruction, model=model_nhanh, deadline=bat_dau + 150, **chung)
     plan = await pl.soan_plan(de=instruction, mem=mem, model=model, deadline=bat_dau + 210, **chung)
-    d = DieuPhoi(mem, plan, instruction, environment, client, pool, trajectory, dau_vao, bat_dau, model, model_nhanh, model_manh)
+    d = DieuPhoi(mem, plan, instruction, environment, client, pool, trajectory, dau_vao, bat_dau, model, model_nhanh, model_manh, giai_truoc)
     await d.chay()
     return d

@@ -32,7 +32,7 @@ def ba_buoc():
     ])
 
 
-def chay(bao, *, manh=None, xet=None, thieu=(), loi=(), tre=0.0):
+def chay(bao, *, manh=None, truoc=False, xet=None, thieu=(), loi=(), tre=0.0):
     """Chạy điều phối với đơn vị thực thi, suy luận, xét plan giả; trả về nhật ký các lời gọi."""
     nk, bao, thieu = [], list(bao), list(thieu)
 
@@ -62,7 +62,7 @@ def chay(bao, *, manh=None, xet=None, thieu=(), loi=(), tre=0.0):
     cu = dp.thuc_thi.lam_buoc, dp.suy_luan.giai_buoc, dp.suy_luan.phan_tich, dp.pl.xet_plan, dp.verify.missing_outputs, dp.verify.check
     dp.thuc_thi.lam_buoc, dp.suy_luan.giai_buoc, dp.suy_luan.phan_tich, dp.pl.xet_plan, dp.verify.missing_outputs, dp.verify.check = lam_buoc, giai, phan_tich, xet_plan, missing, check
     try:
-        d = dp.DieuPhoi(nho(), ba_buoc(), "đề", None, None, ModelPool(["m"]), None, {}, time.monotonic() - tre, "swift", "flash", manh)
+        d = dp.DieuPhoi(nho(), ba_buoc(), "đề", None, None, ModelPool(["m"]), None, {}, time.monotonic() - tre, "swift", "flash", manh, truoc)
         asyncio.run(d.chay())
     finally:
         dp.thuc_thi.lam_buoc, dp.suy_luan.giai_buoc, dp.suy_luan.phan_tich, dp.pl.xet_plan, dp.verify.missing_outputs, dp.verify.check = cu
@@ -78,8 +78,9 @@ def test_binh_thuong():
 
 
 def test_suy_luan():
-    _, nk = chay([], manh="pro")
+    _, nk = chay([], manh="pro", truoc=True)
     assert [x[1] for x in nk if x[0] == "giải"] == ["B1", "B2", "B3"] and nk[-1][3] == "cd B3"
+    assert not [x for x in chay([], manh="pro")[1] if x[0] == "giải"]
     # Hỏng thì phân tích rồi làm lại đúng một lần, kèm chuyện đã xảy ra.
     _, nk = chay(["xong", "bat_thuong"], manh="pro")
     lam = [x for x in nk if x[0] == "làm"]

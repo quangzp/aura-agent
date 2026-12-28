@@ -41,8 +41,9 @@ class BonDonViAgent(VnptAgent):
                 await lam_bai(
                     instruction=instruction, environment=environment, client=client, pool=pool, trajectory=trajectory,
                     model=models["v-swift"], model_nhanh=models.get("v-flash", models["v-swift"]),
-                    # HARNESS_SUY_LUAN=0 bỏ đơn vị suy luận khi chạy so sánh.
-                    model_manh=None if os.environ.get("HARNESS_SUY_LUAN") == "0" else models.get("v-pro"),
+                    model_manh=models.get("v-pro"),
+                    # HARNESS_SUY_LUAN=1: hỏi đơn vị suy luận trước mọi bước, để so sánh. Mặc định chỉ hỏi khi bước hỏng.
+                    giai_truoc=os.environ.get("HARNESS_SUY_LUAN") == "1",
                 )
         except Exception as exc:
             # Bài được chấm theo những gì đã làm trong container, còn harness dừng vì lỗi thì nhận 0 điểm.

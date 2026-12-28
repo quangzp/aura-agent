@@ -78,7 +78,8 @@ Từ giây 480, bỏ qua mọi bước xét plan: thực thi ghi kết quả đa
 Một bước ra **một kết quả dùng được ngay**. Việc nhỏ bên trong (đọc, lọc, tính, ghi tệp) là chuyện của thực thi, plan không chia hộ: chia nhỏ thì bước nào cũng đọc và tính lại từ đầu, mà bước đầu thường đã làm xong cả bài.
 
 - **Bài chỉ có tệp: đúng một bước**, ra mọi tệp kết quả. Thực thi được xem nguyên đề.
-- **Bài có phần mềm: đọc → quyết định → thao tác**, mỗi loại một bước. Chỉ thêm khi phải thao tác xong mới có dữ liệu cho phần sau, **tối đa 6**.
+- **Bài phần mềm chỉ tra cứu: cũng một bước**, và code chặn mọi lệnh gửi.
+- **Bài phải sửa phần mềm: đọc → quyết định → thao tác**, mỗi loại một bước. Hai bước đầu cũng bị chặn gửi. Chỉ thêm khi phải thao tác xong mới có dữ liệu cho phần sau, **tối đa 6**.
 
 Code ép quy tắc này: các bước cùng loại đứng liền nhau bị gộp, không trông vào model.
 
@@ -158,6 +159,8 @@ flowchart TD
 - Xét và sửa nằm trong **cùng một request**: đơn vị plan trả `giu`, hoặc chỉ phần thay đổi, không viết lại cả plan.
 - Bước đã xong không bị sửa. Nếu kết quả cũ sai thì thêm bước khắc phục.
 - Tối đa **3 lần xét** mỗi bài. Nhiều điều kiện cùng lúc thì gộp vào một lần.
+- Bản sửa không qua phần code kiểm (mất tệp kết quả, sai thứ tự) thì bỏ, giữ plan cũ.
+- DK4 chưa có code: điều mới phát hiện được ghi vào kết quả bước để bước sau thấy.
 - Sắp hết giờ không phải điều kiện sửa plan: code tự bỏ các bước không bắt buộc và chuyển sang ghi kết quả.
 
 **Điểm yếu đã biết:** bước cho kết quả sai nhưng trông bình thường sẽ không kích hoạt điều kiện nào. Cách giảm: tiêu chí xong phải cụ thể (số mục, tổng tiền), và phần giải bước `ghi` phải đối chiếu lại bảng quyết định với quy định.
@@ -266,10 +269,11 @@ Chỉ 6 bài mẫu có điểm thật. Lượt chạy chưa kiểm chứng thì 
 
 | Yêu cầu | Khi nào | Trả về |
 |---|---|---|
-| `GIAI_BUOC` | đầu mỗi bước, trừ bước `bo_qua` | quyết định, cách làm, tiêu chí đúng cho **trọn bước** |
+| `GIAI_BUOC` | đầu mỗi bước, trừ bước `bo_qua`; mặc định tắt | quyết định, cách làm, tiêu chí đúng cho **trọn bước** |
 | `PHAN_TICH` | thực thi gặp nội dung khác dự kiến trong bước | chỉ dẫn mới cho bước đó, không đổi plan |
 
 - Mỗi yêu cầu là một request độc lập, không kéo theo hội thoại cũ.
+- `GIAI_BUOC` mặc định tắt vì chạy thử không tăng điểm mà thêm thời gian. Đơn vị này chỉ thấy phần đầu của tệp dữ liệu, nên có thể kết luận sai, và thực thi làm theo.
 - Tính tiền, ngày, lọc dữ liệu: chỉ nêu công thức và quy định, để thực thi chạy bằng script.
 
 ### 7.1. Mức suy luận
@@ -291,13 +295,13 @@ Chỉ 6 bài mẫu có điểm thật. Lượt chạy chưa kiểm chứng thì 
 
 ## 8. Đơn vị thực thi
 
-- Mỗi bước là một hội thoại mới: gói dữ liệu, chỉ dẫn nếu có, và công cụ `shell`, `write_file`, `view_image`, `read_document`, `bao_cao`; bài màn hình thêm `screen`. Chỉ có `nho_tim`, `nho_xem` khi gói chưa đưa hết memory.
-- **Tạm thời chưa dùng chỉ dẫn của đơn vị suy luận**: thực thi tự áp quy định trong gói dữ liệu.
+- Mỗi bước là một hội thoại mới: đề bài (để biết dạng kết quả), gói dữ liệu, chỉ dẫn nếu có, và công cụ `shell`, `write_file`, `view_image`, `read_document`, `bao_cao`; bài màn hình thêm `screen`. Chỉ có `nho_tim`, `nho_xem` khi gói chưa đưa hết memory.
+- **Mặc định thực thi tự áp quy định.** Đơn vị suy luận chỉ được gọi khi bước hỏng (`PHAN_TICH`), rồi thực thi làm lại một lần. Bật `HARNESS_SUY_LUAN=1` thì có thêm `GIAI_BUOC` trước mỗi bước.
 - Việc cơ học mà code làm chắc chắn được thì không để model làm: liệt kê tệp, tách chữ PDF, tách bảng `khóa = giá trị`. Bảng không chắc đủ cặp thì bỏ, vì bảng thiếu hại hơn không có. Bảng đã tách thì script lấy từ tệp, không in lại trong context.
-- Script của model gọi thư viện `co_ban`: đọc, đổi kiểu, làm tròn, ghi tệp. Thư viện chỉ có hàm mà kết quả đoán trước được; gặp giá trị không rõ thì báo lỗi, không tự chọn. Việc phải suy nghĩ (chọn bảng mã, hiểu ghi chú, áp quy định) vẫn do model viết. Là thư viện chứ không phải công cụ rời, vì mỗi lần gọi công cụ tốn một lượt.
+- Script của model gọi thư viện `co_ban`: đọc, đổi kiểu, làm tròn, ghi tệp. Bài web có thêm hàm tải trang ra sẵn bảng, để model khỏi tự tách HTML. Thư viện chỉ có hàm mà kết quả đoán trước được; gặp giá trị không rõ thì báo lỗi, không tự chọn. Việc phải suy nghĩ (chọn bảng mã, hiểu ghi chú, áp quy định) vẫn do model viết. Là thư viện chứ không phải công cụ rời, vì mỗi lần gọi công cụ tốn một lượt.
 - `v-swift` hay mở mỗi tệp một lượt dù đã có nội dung, nên lần đầu nó mở một tệp thì kèm luôn mọi tệp chữ nhỏ.
 - Chưa tin lời báo "xong": code kiểm tệp trước, rồi model phải nhìn lại đúng nội dung cuối cùng của tệp. Sửa tệp thì phải nhìn lại.
-- Tối đa 18 lượt mỗi bước; mấy lượt cuối khóa công cụ đọc, lượt cuối chỉ để báo cáo.
+- Tối đa 18 lượt mỗi bước, bài web 30; mấy lượt cuối khóa công cụ đọc, lượt cuối chỉ để báo cáo.
 - Lỗi kỹ thuật thì tự sửa. Quy định hoặc dữ liệu mâu thuẫn thì báo `bat_thuong`, không tự quyết.
 
 ## 9. Ngân sách
@@ -319,9 +323,10 @@ Báo cáo đi kèm lượt thực thi cuối của bước nên không tốn req
 | Mốc (giây) | Xử lý |
 |---|---|
 | khoảng 90 | nên có plan |
-| 420 | thôi xét plan khi chưa tới điểm bắt buộc phải ghi |
-| 480 | ghi kết quả đang có |
-| 570 | không gọi model thêm |
+| 420 | thôi xét plan |
+| 480 | không mở bước mới. Mỗi bước trước đó phải chừa 60 giây cho từng bước sau |
+| 545 | hết giờ của bước cuối. Nó được dùng nhiều giờ nhất vì thao tác dở dang là hỏng cả bài |
+| 575 | dừng hẳn. Còn thiếu tệp thì khoảng cuối này dành cho một bước chốt, chỉ ghi lại những gì đã có |
 
 Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v-pro` ×4. Phần tăng do `v-pro` có thể được bù bởi context mỗi bước ngắn hơn; phải đo.
 
@@ -346,10 +351,10 @@ Dùng lại `llm.py` (thử lại, đổi model), `tools.py`, `documents.py`, `s
 
 ## 11. Thứ tự làm
 
-1. **Memory**, phần dữ liệu của bài. *Đã có code, thử riêng trên tài liệu của 6 bài mẫu, chưa nối vào agent.* Còn yếu ở bài có memory lớn: gói đôi khi thiếu.
-2. **Plan**, chỉ sinh plan và đọc tay. *Đã có code phần soạn và kiểm, chưa có phần xét lại plan.* Sau đó tới **suy luận**. *Đã có code, chưa nối vào agent.*
-3. **Thực thi** cho bài tệp, rồi bài web. *Đã có code cho bài tệp, chạy được trong container thật, chưa nối vào agent.*
-4. **Bài màn hình.**
+1. **Memory**, phần dữ liệu của bài. *Đã có code, thử riêng trên tài liệu của 6 bài mẫu, đã nối.* Còn yếu ở bài có memory lớn: gói đôi khi thiếu.
+2. **Plan**, chỉ sinh plan và đọc tay. Sau đó tới **suy luận**. *Cả hai đã nối.*
+3. **Thực thi** cho bài tệp, rồi bài web. *Đã nối, chạy trọn cả hai loại với bộ chấm của BTC.*
+4. **Bài màn hình.** *Tạm chạy bằng luồng của `main`.*
 5. **Lưu ý kinh nghiệm**, lấy từ log của các bước trên và log batch cũ của đội. *Đã có chỗ chứa, chưa có lưu ý nào.*
 6. **So với `main`**: 6 bài mẫu, mỗi bài 3 lượt, so điểm, độ ổn định, thời gian, token.
 

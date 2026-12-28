@@ -51,7 +51,7 @@ TRAN_DOC_KEM = 18_000
 _GOC = Path(__file__).resolve().parents[1]
 _CO_BAN = _GOC / "cong_cu" / "co_ban.py"
 # Phần đầu của tệp trung gian đưa kèm vào kết quả bước, để bước sau biết cấu trúc mà không phải mở ra xem.
-TRAN_DAU_TEP = 1_500
+TRAN_DAU_TEP = 4_000
 # Việc được và không được làm của từng loại bước khi bài có phần mềm.
 LUAT_WEB = {
     "doc": "Bước này chỉ ĐỌC phần mềm: không gửi, sửa, duyệt gì. Lấy đủ mọi trang, mọi mục và chi tiết từng mục mà đề nhắc tới, rồi lưu trọn ra tệp. `ket_qua` nói rõ tệp nào có khóa hoặc cột nào, bao nhiêu mục.",

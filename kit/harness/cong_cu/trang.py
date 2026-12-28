@@ -518,7 +518,9 @@ def in_trang(url, het, gioi_han):
         if o:
             ds = [f"{n}={(v if len(v) < 80 else v[:77] + '...')!r}" + (f" ({k})" if k else "") for n, v, k in o]
             print(f"Biểu mẫu {method} {action or '(trang này)'}: " + "; ".join(ds[:MAX_O]) + (f"; ... còn {len(ds) - MAX_O} ô" if len(ds) > MAX_O else ""))
-    gui = next((f[1] or "." for f in t.form if f[0] == "POST" and f[2]), None)
+        elif method == "POST":
+            print(f"Biểu mẫu POST {action or '(trang này)'}: chỉ có nút bấm, không có ô phải điền")
+    gui = next((f[1] or "." for f in t.form if f[0] == "POST"), None)
     if gui:
         print(f"Gửi biểu mẫu bằng: python3 /tmp/cong_cu/gui.py '{that}' --form '{gui}' 'tên=giá trị' (ô không nêu thì giữ giá trị đang có, kể cả ô ẩn)")
     if not het and next(trang_khac(that, t), None):
