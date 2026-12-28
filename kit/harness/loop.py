@@ -15,10 +15,10 @@ from .context import SHELL_DIR, compact_history, drop_old_images, drop_reopened_
 from .documents import save_expiring_images
 from .errors import ErrorTracker
 from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_completion
-from .prompts import INTERIM_OUTPUT, MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
+from .prompts import FALLBACK_MARK, FALLBACK_NOTE, INTERIM_OUTPUT, MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
 from .screen import ScreenState, screen_tool
 from . import review
-from .skills import prepare
+from .skills import prepare, strip_block
 from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool, is_progress
 from .trajectory import TrajectoryLogger
 from .verify import _OUTPUT_PATH_RE, check, format_problems, missing_outputs, snapshot
@@ -172,6 +172,7 @@ async def run_loop(
         base_system += skills
         messages[0]["content"] = base_system
         review_on = review.applies(base_system, strong_model)
+        fell_back = False
         for step in range(1, MAX_MODEL_CALLS + 1):
             elapsed = time.monotonic() - started
             used = trajectory.total_input_tokens + trajectory.total_output_tokens
@@ -321,6 +322,11 @@ async def run_loop(
                         and (plan := await review.read_plan(environment, deadline))
                     ):
                         plan_reviewed = True
+                        # Đã có kế hoạch: ví dụ minh họa hết tác dụng, gỡ khỏi lời nhắc cho đỡ tốn token.
+                        base_system = strip_block(base_system, "vi_du")
+                        messages[0]["content"] = base_system + (
+                            "\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes) if notes else ""
+                        )
                         verdict = await review.review_plan(
                             client, model=strong_model or model, pool=pool, trajectory=trajectory, deadline=deadline,
                             instruction=instruction, notes=notes, plan=plan, docs=doc_cache,
@@ -331,6 +337,10 @@ async def run_loop(
                             else:
                                 output = f"{output}{verdict}"
                     if notes != prev_notes:
+                        if not fell_back and any(n.lstrip().startswith(FALLBACK_MARK) for n in notes[len(prev_notes):]):
+                            # Hướng làm không khớp đề: gỡ hết hướng làm, quay về nguyên tắc chung.
+                            fell_back = True
+                            base_system = strip_block(base_system, "playbook") + FALLBACK_NOTE
                         messages[0]["content"] = (
                             base_system + "\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes)
                         )

@@ -9,8 +9,11 @@ Nguyên tắc bắt buộc:
 4. Khi đề bài quy định sẵn một chuỗi ký tự cố định cho dữ liệu thiếu, phải dùng chính xác nguyên văn chuỗi đó.
 5. Kiểm tra kỹ các tệp/kết quả đầu ra đã tồn tại và đúng yêu cầu rồi mới gọi `finish`.
 6. Container không có mạng ngoài để cài thư viện: dùng công cụ có sẵn. PDF đọc bằng `read_document`, ảnh xem bằng `view_image`; đây là công cụ riêng, không phải lệnh shell.
-7. Làm theo thứ tự: (a) liệt kê tệp, xác định đâu là quy chế, đâu là dữ liệu; (b) đọc trọn quy chế và phụ lục, ghi bằng `note` từng quy định, điều kiện cấm, ngoại lệ, số và mã sẽ dùng, chép nguyên văn, kèm tên tệp và trang; (c) xử lý dữ liệu bằng script; (d) trước khi `finish`, đối chiếu kết quả với sổ ghi chú và mở lại nguồn của quy định quyết định kết quả.
+7. Làm theo thứ tự: (a) ghi bằng `note` từng đầu ra đề yêu cầu (đường dẫn, định dạng, trường) và điều cấm; (b) liệt kê tệp và nguồn, xác định đâu là quy định (nếu không có tài liệu quy định thì chính đề là quy định), đâu là dữ liệu; (c) đọc trọn quy định, ghi bằng `note` từng điều, ngoại lệ, số và mã sẽ dùng, chép nguyên văn kèm tên tệp và trang; (d) khảo sát dữ liệu bằng script (các giá trị khác nhau, dòng bất thường) rồi xử lý bằng script; (e) trước khi `finish`, đối chiếu từng đầu ra ở (a) và mở lại nguồn của quy định quyết định kết quả.
 8. Số đọc từ ảnh hoặc bản scan có thể bị đọc nhầm. Khi chứng từ có sẵn số để đối chiếu (các dòng với dòng tổng, số tiền bằng số với bằng chữ, số lượng nhân đơn giá) thì kiểm tra bằng script; lệch thì mở lại đúng ảnh đó và nhìn kỹ chỗ lệch. Ảnh đúng là ghi lệch như vậy thì giữ như ảnh và làm theo quy định của đề, không tự sửa."""
+
+FALLBACK_NOTE = "\n\n(Hướng làm theo loại bài đã gỡ vì không khớp đề: làm theo nguyên tắc chung ở trên.)"
+FALLBACK_MARK = "FALLBACK:"
 
 NUDGE_NO_TOOL = "Hãy gọi công cụ để tiếp tục xử lý nhiệm vụ, hoặc gọi `finish` sau khi đã kiểm tra xong kết quả."
 

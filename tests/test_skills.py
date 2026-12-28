@@ -43,7 +43,7 @@ def test_pick():
     assert p("http://gui.local mở quy_che.pdf", ["/app/.gui_token"], screen=True) == []
     assert "nhieu_tep" in p("", [f"/app/x/{i}.txt" for i in range(skills.MANY_FILES)], screen=False)
     names = {f.stem for f in (KIT / "harness" / "ky_nang").glob("*.md")}
-    assert names == {"web", "bang_tinh", "pdf", "anh", "nhieu_tep", "quy_che"}
+    assert names == {"web", "bang_tinh", "pdf", "anh", "nhieu_tep", "quy_che", "pb_web_policy", "pb_doi_chieu", "pb_gui", "pb_tep"}
     # Xét duyệt theo quy chế: thêm kỹ năng tính bằng script, cả bài màn hình; tắt được bằng HARNESS_QUY_CHE=0.
     de = "Duyệt hoặc từ chối các đề nghị theo quy chế công tác phí"
     assert p(de, [], screen=True) == ["quy_che"] and p("Đọc quy chế rồi tóm tắt", [], screen=False) == []
@@ -52,6 +52,27 @@ def test_pick():
         assert p(de, [], screen=True) == []
     finally:
         del os.environ["HARNESS_QUY_CHE"]
+    # Hướng làm theo đặc điểm hạ tầng: web + quy định + JSON; thêm chứng từ thì ghép đối chiếu; màn hình + JSON; tệp/thư mục.
+    web = "Xử lý trên http://shop.local:8080/erp rồi ghi /app/output/answer.json"
+    assert p(web, ["/app/files/nq.pdf"], screen=False) == ["web", "pdf", "quy_che", "pb_web_policy"]
+    lai = p(web, ["/app/files/nq.pdf", "/app/files/ct/1.png", "/app/files/ct/2.png"], screen=False)
+    assert lai[-2:] == ["pb_web_policy", "pb_doi_chieu"] and "quy_che" in lai
+    assert p("Ghi /app/output/answer.json", [], screen=True) == ["quy_che", "pb_gui"]
+    assert p("Xem màn hình rồi trả lời", [], screen=True) == []
+    assert p("Sắp xếp vào /app/output/da_xep/", ["/app/files/a.txt"], screen=False)[-1] == "pb_tep"
+    assert "pb_tep" not in p("Ghi /app/output/data.xlsx", ["/app/files/data.xlsx"], screen=False)
+    old = skills.ENABLED_PLAYBOOKS
+    skills.ENABLED_PLAYBOOKS = set()
+    try:
+        assert p(web, ["/app/files/nq.pdf"], screen=False) == ["web", "pdf"]
+    finally:
+        skills.ENABLED_PLAYBOOKS = old
+    txt = "a\n<!-- playbook -->\nX\n<!-- vi_du -->\nV\n<!-- /vi_du -->\n<!-- /playbook -->\nb"
+    assert "V" not in skills.strip_block(txt, "vi_du") and "X" in skills.strip_block(txt, "vi_du")
+    assert "X" not in skills.strip_block(txt, "playbook") and skills.strip_block(txt, "playbook").split() == ["a", "b"]
+    for n in skills.PLAYBOOKS:
+        t = (KIT / "harness" / "ky_nang" / f"pb_{n}.md").read_text(encoding="utf-8")
+        assert t.startswith("<!-- playbook -->") and t.rstrip().endswith("<!-- /playbook -->") and "FALLBACK:" in t
     print("PASS: pick")
 
 

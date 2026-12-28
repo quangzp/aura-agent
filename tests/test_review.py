@@ -66,13 +66,13 @@ class Env:
         raise NotImplementedError
 
 
-async def run(script, env):
+async def run(script, env, de=DE):
     SCRIPT[:] = script
     REQUESTS.clear()
     logs = Path(tempfile.mkdtemp())
     agent = VnptAgent(logs_dir=logs, model_name="openai/t/v-swift", base_url=URL,
                       model_api_key_name="VNPTAI_API_KEY", model_api_format="openai_chat_completions")
-    await agent.run(DE, env, AgentContext())
+    await agent.run(de, env, AgentContext())
     return json.loads((logs / "trajectory.json").read_text(encoding="utf-8"))
 
 
@@ -124,6 +124,22 @@ async def test_flow():
     print("PASS: flow")
 
 
+async def test_playbook_strip_and_fallback():
+    # Bài web + quy định + JSON: nạp hướng làm kèm ví dụ; ví dụ bị gỡ sau khi kế hoạch được duyệt.
+    de = "Xử lý các đề nghị trên http://erp.local/a theo /app/files/quy_che.pdf. Ghi /app/output/answer.json."
+    await run([sh("1", "python3 /tmp/tinh.py > /tmp/plan.json"), reply("OK"), sh("2", "ls"), fin, fin, fin], Env(), de)
+    sys0 = lambda i: REQUESTS[i]["messages"][0]["content"]
+    assert "Hướng làm: xét nhiều mục" in sys0(0) and "Ví dụ cách làm" in sys0(0), sys0(0)[-1500:]
+    later = [r["messages"][0]["content"] for r in REQUESTS[2:] if r["model"] != "t/v-pro"]
+    assert later and all("Ví dụ cách làm" not in t and "Hướng làm: xét nhiều mục" in t for t in later)
+    # Ghi chú FALLBACK: gỡ hết hướng làm, báo quay về nguyên tắc chung.
+    note = reply(calls=[("n", "note", json.dumps({"text": "FALLBACK: không có danh sách mục"}))])
+    await run([note, sh("2", "ls"), fin, fin, fin], Env(), de)
+    after = REQUESTS[1]["messages"][0]["content"]
+    assert "Hướng làm: xét nhiều mục" not in after and "Hướng làm theo loại bài đã gỡ" in after and "FALLBACK" in after
+    print("PASS: playbook_strip_and_fallback")
+
+
 server = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{server.server_port}/v1"
@@ -131,3 +147,4 @@ URL = f"http://127.0.0.1:{server.server_port}/v1"
 if __name__ == "__main__":
     test_helpers()
     asyncio.run(test_flow())
+    asyncio.run(test_playbook_strip_and_fallback())
