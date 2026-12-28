@@ -71,6 +71,8 @@ _kiem_so(globals().get("so"))
 
 CHUA_LAP = "Error: chưa chạy, vì kết quả chưa ra từ sổ. Gọi `tinh` với MỘT script đủ ba phần dưới đây."
 EP_LAP = "Đã xem đủ dữ liệu, lượt này không chạy công cụ khác. Gọi `tinh` với script đủ ba phần: ghi sổ, tra sổ, in và ghi. Chưa chắc tên cột nào thì cho script in ra; chạy xong vẫn được xem và sửa tiếp."
+CHUA_DAT = "CHƯA ĐẠT"
+GHI_LAI = "\n\n[Sổ chưa đạt nên kết quả trên chưa tin được. Gửi lại `tinh` với sổ ghi đúng: mỗi tập dữ liệu gốc một loại dòng riêng, mỗi mục một dòng.]"
 MOI_XEM = "\n\n[Script này mới xem dữ liệu, chưa ghi tệp kết quả. Giờ gọi `tinh` với script đủ ba phần: ghi sổ, tra sổ, in và ghi.]"
 NHAC_WEB = "Đã xem vài loại trang. Giờ viết MỘT script gửi qua `tinh`: tải đủ mọi mục của mọi tập bằng `doc_trang(url, het=True)` và `doc_nhieu_trang(list địa chỉ)`, lưu vào /tmp để lần sau khỏi tải lại, rồi làm luôn ba phần dưới đây. Chỉ khi còn loại trang chưa biết cấu trúc mới xem thêm."
 XONG = "\n\n[Mỗi tập dữ liệu gốc phải có loại dòng sổ riêng. Đủ loại, số dòng và mẫu hợp lý thì gọi `bao_cao` luôn. Chỉ xem lại khi có số lạ: 0 dòng, thiếu loại, script báo lỗi, sổ chưa đạt.]"

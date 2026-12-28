@@ -18,7 +18,7 @@ class Env:
     """Tệp nằm trong dict; lệnh shell `ghi X` ghi X vào tệp kết quả."""
 
     def __init__(self):
-        self.tep, self.lenh = {}, []
+        self.tep, self.lenh, self.ra = {}, [], "chạy xong"
 
     async def upload_file(self, a, b):
         self.gui = {b: Path(a).read_text(encoding="utf-8")}
@@ -34,7 +34,7 @@ class Env:
             return NS(return_code=1, stdout="", stderr="")
         if "ghi " in lenh:
             self.tep[RA] = lenh.split("ghi ")[1].split("'")[0].strip()
-        return NS(return_code=0, stdout="chạy xong", stderr="")
+        return NS(return_code=0, stdout=self.ra, stderr="")
 
 
 class Gia:
@@ -247,6 +247,11 @@ def test_lap_tinh():
     co = [[t["function"]["name"] for t in k["tools"]] for k in gia.kw]
     assert co[3] == ["tinh"] and any(str(m["content"]).startswith(lt.EP_LAP) for m in gia.kw[3]["messages"]) and "shell" in co[2] and co[4] == ["tinh"] and "shell" in co[5]
     assert log.kq[3] == log.kq[4] == lt.EP_LAP != log.kq[5]
+    # Sổ nhét danh sách bên trong thì chưa tính là xong.
+    env = Env()
+    env.ra = f"[Kiểm sổ] {lt.CHUA_DAT}: dòng loại 'đơn' chứa danh sách"
+    log = lam(tinh, bao("bat_thuong"), quy_dinh=QD, env=env, giay=200)[2]
+    assert lt.GHI_LAI in log.kq[0] and lt.XONG not in log.kq[0]
     # Dùng `tinh` chỉ để xem dữ liệu thì chưa tính là đã làm.
     log = lam([("tinh", {"script": "print(1)"})], ghi, bao("bat_thuong"), quy_dinh=QD, giay=200)[2]
     assert lt.MOI_XEM in log.kq[0] and log.kq[1].startswith(lt.CHUA_LAP)

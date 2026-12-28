@@ -484,6 +484,9 @@ async def lam_buoc(
             ra, _ = await execute_tool("shell", json.dumps({"command": f"python3 {lap_tinh.SCRIPT}", "timeout_sec": 120}), environment, deadline)
             if not ghi_ket_qua:
                 return ra + doi_so(lap_tinh.MOI_XEM), None  # mới dò dữ liệu, chưa tính
+            if lap_tinh.CHUA_DAT in ra and so_chan < lap_tinh.TRAN_CHAN and con_gio():
+                so_chan += 1
+                return ra + doi_so(lap_tinh.GHI_LAI), None
             da_lap = True
             return ra + lap_tinh.XONG, None
         # Script viết cả tệp kết quả qua công cụ khác cũng phải ghi sổ. Chỉ chặn vài lần, để model không kẹt nếu nó có lý do làm khác.
