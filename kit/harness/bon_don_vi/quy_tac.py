@@ -100,7 +100,7 @@ Trước hết xác định ĐỐI TƯỢNG: thứ nhỏ nhất mà quy định 
 - Tạo dòng cho MỌI đối tượng ứng viên, kể cả đối tượng sẽ bị loại; không lọc bớt trước khi xét.
 - Mỗi vế quy định thành một cột, ghi chú mã vế (#Q03) ngay cạnh. Cột ghi giá trị thật dùng để xét (ngày, số tiền, trạng thái, số ngày đã qua) rồi mới tới đúng/sai. Xét đủ mọi vế cho mọi dòng, đừng dừng ở vế đầu tiên bị vướng.
 - Một điều kiện dựa vào nhiều nguồn (bảng, thư, tệp kèm, thông báo) thì gộp đủ các nguồn đó. Dòng bị hủy, hết hiệu lực, gửi từ người không đúng thì bỏ theo quy định.
-- Giá trị nào có trong `dl` thì tra từ `dl` theo mã, không chép tay. Chỉ thứ nằm trong lời văn hoặc chứng từ mới ghi vào DOC. Tiền, ngày, đếm đều do code tính.
+- Giá trị nào có trong `dl` thì tra từ `dl` theo mã, không chép tay. Thứ nằm trong lời văn (thân thư, nội dung yêu cầu, ghi chú) hoặc chứng từ thì BẠN đọc hiểu rồi ghi sẵn vào DOC, đủ mọi mục phải xét; đừng viết code hay regex tách chữ, vì câu chữ mỗi nơi một kiểu. Tiền, ngày, đếm đều do code tính.
 
 `quyet(bang)`: chỉ thấy `bang` và DOC, không thấy `dl` hay biến của `lap_bang`; nên bảng phải có sẵn mọi cột cần để ghi kết quả (tên, địa chỉ nhận, mã thư được trả lời...). Áp thứ tự ưu tiên, giới hạn chung giữa các dòng, cách chọn khi có nhiều phương án (thử đủ mọi phương án bằng code), mã lý do. Trả về nội dung từng tệp: JSON với tệp .json, list dict với .csv và .xlsx.
 {viec_sau}
@@ -127,10 +127,14 @@ XEM_LAI = """Module vừa rồi:
 Nó chạy được, ra kết quả:
 {ra}
 
-Nhưng còn các chỗ sau, là nguồn chưa được dùng tới hoặc việc còn thiếu thông tin:
+Nhưng còn các chỗ sau, là nguồn chưa được dùng tới, việc còn thiếu thông tin, hoặc nhóm mục bị loại hẳn khỏi sổ:
 {chua}
 
-Đọc lại từng chỗ. Việc thiếu thông tin thì sửa cho đủ. Không nguồn nào ảnh hưởng tới kết quả thì chỉ trả về một khối ```python có đúng dòng `KHONG_DUNG = {{"tên nguồn": "lý do"}}`. Có nguồn ảnh hưởng thì trả về một khối ```python gồm những hàm và hằng số phải sửa, mỗi thứ viết lại trọn vẹn; phần không nhắc tới được giữ nguyên."""
+Trước khối code, với MỖI chỗ ở trên viết đúng một dòng: chỗ đó | chép nguyên văn cả câu quy định liên quan, kể cả phần nói câu ấy áp cho cái gì | áp cho mọi kết quả hay chỉ kết quả nào | giữ hay sửa. Rồi làm theo:
+- Cột trống ở mọi dòng: tìm chỗ tra sai mà sửa.
+- Việc thiếu thông tin thì sửa cho đủ.
+- Nhóm mục bị loại: tìm vế quy định loại nó, đọc xem vế đó nói cho MỌI kết quả hay chỉ cho một loại kết quả. Chỉ một loại thì vẫn ghi vào sổ, thêm cột, và chỉ lọc ở đúng kết quả đó.
+Không có gì phải sửa thì khối ```python chỉ có đúng dòng `KHONG_DUNG = {{"tên nguồn": "lý do"}}` (không có nguồn nào cần khai thì để {{}}). Có chỗ phải sửa thì khối ```python gồm những hàm và hằng số phải sửa, mỗi thứ viết lại trọn vẹn; phần không nhắc tới được giữ nguyên."""
 SUA = """Module vừa rồi:
 ```python
 {script}
@@ -194,8 +198,22 @@ def lay_script(chu: str, ham: tuple[str, ...] = HAM["so"]) -> str | None:
     return s if all(f"def {h}(" in s for h in ham) else None
 
 
+def thay(cu: str, moi: str) -> str:
+    """Bỏ khỏi module cũ các hàm, hằng số mà bản sửa viết lại, rồi nối bản sửa vào cuối. Làm theo dòng chứ không phân tích cú pháp, vì chỗ phải sửa có khi chính là lỗi cú pháp."""
+    ten = lambda d: m[1] or m[2] if (m := re.match(r"(?:def (\w+)|([A-Za-z_]\w*) *=(?!=))", d)) else None
+    bo = {ten(d) for d in moi.splitlines()} - {None, "KHONG_DUNG"}
+    moi = re.sub(r"^KHONG_DUNG *= *", "KHONG_DUNG |= ", moi, flags=re.M)  # lý do đã khai ở bản trước vẫn còn giá trị
+    ra, dang_bo = [], False
+    for d in cu.splitlines():
+        if d[:1].strip() and d[0] not in ")]}#":
+            dang_bo = ten(d) in bo
+        if not dang_bo:
+            ra.append(d)
+    return "\n".join(ra).rstrip() + f"\n\n\n{moi}"
+
+
 async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPool, model: list[str], trajectory: TrajectoryLogger, deadline: float, goc_gio: float | None = None, kieu: str = "so", cu: str = "") -> str | None:
-    """Một request viết module, hoặc sửa module `cu`: phần viết lại được nối vào cuối nên định nghĩa sau thay định nghĩa trước. Chờ `model[0]` khi hết hạn mức thay vì đổi ngay sang model yếu hơn như phần còn lại của harness."""
+    """Một request viết module, hoặc sửa module `cu`: hàm, hằng số nào được viết lại thì thay cái cùng tên. Chờ `model[0]` khi hết hạn mức thay vì đổi ngay sang model yếu hơn như phần còn lại của harness."""
     bat_dau = time.monotonic()
     con = list(model)
     while con and deadline - time.monotonic() > 10:
@@ -218,7 +236,7 @@ async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPoo
         chu = (res.choices[0].message.content or "") if res.choices else ""
         script = lay_script(chu, HAM[kieu])
         if script is None and cu and "```" in chu and re.search(r"^(?:def |[A-Z_]+ *=)", va := lay_script(chu, ()), re.M):
-            script = f"{cu.rstrip()}\n\n\n{va}"
+            script = thay(cu, va)
         # Module coi như một lời gọi công cụ, để log có cả đầu ra khi áp nó.
         trajectory.record_response(step=len(trajectory.steps) + 1, model=con[0], response=res, tool_calls=[{"id": CHAY[kieu], "name": CHAY[kieu], "arguments": "{}"}] if script else [], elapsed_sec=time.monotonic() - (goc_gio or bat_dau))
         if script:
@@ -261,7 +279,7 @@ async def lam(
             if duoc is not None or not chua:
                 return ra
             duoc, truoc, tot = ra, script, script
-            tin = [tin[0], {"role": "user", "content": XEM_LAI.format(script=script, ra=ra[ra.rfind("Kết quả:"):][:3000], chua="\n".join(f"- {x}" for x in chua))}]
+            tin = [tin[0], {"role": "user", "content": XEM_LAI.format(script=script, ra=ra[max(ra.rfind("Kết quả:"), ra.rfind("Tra sổ:"), 0):][:3000], chua="\n".join(f"- {x}" for x in chua))}]
             continue
         if duoc is not None:
             await ap(tot, tep, environment, deadline, kieu, chung_tu)  # bản sửa hỏng đã xóa tệp kết quả: chạy lại bản trước

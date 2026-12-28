@@ -13,9 +13,7 @@ import runpy
 import sys
 import traceback
 
-from ap_quy_tac import CO_SAN, HONG, ghi
-
-XEM = "XEM LẠI: "
+from ap_quy_tac import CO_SAN, HONG, XEM, ghi
 
 
 class DuLieu(dict):
@@ -40,6 +38,12 @@ def viec_trong(kq):
     viec = kq.get("viec") if isinstance(kq, dict) else None
     o = [f"việc {i} ({' '.join(str(x) for x in v.values() if isinstance(x, (str, int)) and x != '')[:80]}): `{k}` để trống" for i, v in enumerate(viec or [], 1) if isinstance(v, dict) for k, x in v.items() if x == ""]
     return o[:10]
+
+
+def cot_trong(bang):
+    """Cột không có giá trị ở dòng nào: thường là tra sai tên cột hoặc tách chữ hụt, chứ không phải dữ liệu trống thật."""
+    trong = [c for c in bang[0] if all(d.get(c) in (None, "", [], {}, ()) for d in bang)] if len(bang) > 1 else []
+    return [f"cột {trong[:8]} trống ở mọi dòng của bảng xét; do tra sai, tách chữ hụt, hay dữ liệu trống thật?"] if trong else []
 
 
 def chua_dung(dl, script, chung_tu, khong_dung):
@@ -72,7 +76,7 @@ def main():
         if not loi:
             print("Kết quả:")
             loi += ghi(kq := m["quyet"](bang), tep)
-            for x in viec_trong(kq) + chua_dung(vao, script, chung_tu, khong_dung) if not loi else []:
+            for x in cot_trong(bang) + viec_trong(kq) + chua_dung(vao, script, chung_tu, khong_dung) if not loi else []:
                 print(XEM + x)
     except Exception:
         loi = ["script lỗi:\n" + "\n".join(traceback.format_exc().strip().splitlines()[-6:])]

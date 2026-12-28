@@ -21,8 +21,10 @@ import traceback
 import co_ban
 
 HONG = "CHƯA ĐẠT: "
+XEM = "XEM LẠI: "
 # Có sẵn trong module, để quên một dòng import không tốn cả lượt viết lại.
 CO_SAN = {
+    "KHONG_DUNG": {},
     **{m.__name__: m for m in (collections, itertools, json, math, re)}, **{k: getattr(datetime, k) for k in ("date", "datetime", "timedelta")},
     **{k: getattr(collections, k) for k in ("Counter", "defaultdict")}, **{k: getattr(itertools, k) for k in ("combinations", "permutations", "product")},
     **{k: getattr(co_ban, k) for k in ("doi_ngay", "doi_tien", "lam_tron")},
@@ -60,6 +62,27 @@ def kiem(so, dl, khong_dung):
         if t not in co and t not in cha and not str(khong_dung.get(t) or "").strip():
             loi.append(f"tập `{t}` ({len(dl[t])} mục) không có dòng sổ nào. Mục của tập này có góp vào kết quả thì ghi mỗi mục một dòng với `tap` là tên tập; thật sự không dùng thì khai ở biến KHONG_DUNG đầu module")
     return loi
+
+
+def bi_loai(so, dl):
+    """Nhóm mục (cùng một giá trị ở cột phân loại) không có mục nào vào sổ: quy định chỉ loại ở một loại kết quả hay bị áp nhầm cho mọi kết quả."""
+    ra = []
+    for t, muc in dl.items():
+        khoa = next((c for c in muc[0] if isinstance(muc[0][c], str) and len({str(r.get(c)) for r in muc}) == len(muc)), None) if len(muc) > 1 else None
+        if khoa is None:
+            continue
+        co = {str(v) for d in so if d.get("tap") == t for v in d.values()}
+        vao = [str(r[khoa]) in co for r in muc]
+        if not any(vao):
+            continue
+        for c in muc[0]:
+            nhom = {}
+            for r, v in zip(muc, vao):
+                if isinstance(r.get(c), str) and r[c]:
+                    nhom.setdefault(r[c], []).append(v)
+            if 2 <= len(nhom) <= 8 and len(muc) > 2 * len(nhom):
+                ra += [f"tập `{t}`: cả {len(v)} mục có `{c}` = {g!r} đều không vào sổ" for g, v in nhom.items() if not any(v)]
+    return ra[:12]
 
 
 def ghi(ra, tep):
@@ -112,6 +135,8 @@ def main():
             if not loi:
                 print("Tra sổ:")
                 loi += ghi(m["tra_so"](so), sys.argv[3:])
+                for x in bi_loai(so, dl) if not loi else []:
+                    print(XEM + x)
     except Exception:
         loi = ["script lỗi:\n" + "\n".join(traceback.format_exc().strip().splitlines()[-6:])]
     for x in loi:

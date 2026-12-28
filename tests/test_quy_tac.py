@@ -92,6 +92,9 @@ so = [{"tap": "phieu", "goc": "P1"}]
 assert ap.tap_cha(DL) == {"don"}
 assert ap.kiem(so, DL, {"tong": "số tổng hợp"}) == []  # `don` chỉ để tra cứu nên không cần khai
 assert len(ap.kiem(so, DL, {})) == 1 and len(ap.kiem([{"tap": "don"}], DL, {"tong": "x"})) == 1
+nhieu = {"don": [{"ma": f"D{i}", "hang": "Nội bộ" if i % 3 == 0 else "Lẻ", "tt": "Mới"} for i in range(9)]}
+assert ap.bi_loai([{"tap": "don", "goc": f"D{i}"} for i in range(9) if i % 3], nhieu) == ["tập `don`: cả 3 mục có `hang` = 'Nội bộ' đều không vào sổ"]
+assert ap.bi_loai([{"tap": "don", "goc": f"D{i}"} for i in range(9)], nhieu) == ap.bi_loai([{"tap": "don", "goc": "x"}], nhieu) == []
 assert ap.kiem([], DL, {}) and ap.kiem([{"tap": "la"}], DL, {"tong": "x", "phieu": "x"}) and ap.kiem([{"tap": "phieu", "ds": [1]}], DL, {"tong": "x"})
 
 
@@ -236,6 +239,7 @@ ra, co = xet(XET, "--chung-tu", "lich_ban.pdf")
 assert "XEM LẠI: chứng từ `lich_ban.pdf`" in ra
 assert "XEM LẠI" not in xet(XET + "DOC = {'bận': ('M-302', '16:30')}\n", "--chung-tu", "lich_ban.pdf|M-302")[0]
 assert "XEM LẠI: việc 1 (gui): `to` để trống" in xet(XET.replace('{"q": len(bang)}', '{"viec": [{"loai": "gui", "to": ""}]}'))[0]
+assert "XEM LẠI: cột ['khung']" in xet(XET.replace('{"phieu"', '{"khung": [], "phieu"'))[0]
 assert not xet(XET.replace("len(bang)", "len(dl)"))[1]  # chỉ được quyết từ bảng
 
 
@@ -265,6 +269,13 @@ for tra_loi, ra, mong, so_ap in (
 # Sửa một hàm thì phần viết lại nối vào sau module cũ.
 s = asyncio.run(q.viet([], client=None, pool=PoolGia(["```python\ndef quyet(bang):\n    return {'q': 9}\n```"]), model=["pro"], trajectory=LogGia(), deadline=time.monotonic() + 60, kieu="xet", cu=XET))
 assert xet(s)[1] and '"q": 9' in xet(s)[0]
+
+
+# Chỗ sai là lỗi cú pháp trong hàm cũ thì hàm cũ phải biến mất hẳn.
+hong = XET.replace('return {"q": len(bang)}', 'x = {\n    "q": 1\n return x')
+moi = q.thay(hong + "NGAY = [\n  1,\n]\n", 'def quyet(bang):\n    return {"q": 7}\nNGAY = [2]')
+assert moi.count("def quyet") == 1 and moi.count("NGAY") == 1 and "def lap_bang" in moi and "KHONG_DUNG" in moi
+assert xet(moi)[1] and '"q": 7' in xet(moi)[0]
 
 
 # ---- trọn vòng: tải, viết sai, được báo lỗi, viết lại ----
