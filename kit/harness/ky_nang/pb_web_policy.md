@@ -10,6 +10,6 @@ Ví dụ cách làm (bài khác, chỉ để xem trình tự; không chép tên 
 1. `read_document` nội quy → `note`: "Đ2: mượn quá 4 giờ phải có xác nhận → không có thì TU_CHOI mã THIEU_XAC_NHAN (noi_quy.pdf tr.1)".
 2. `trang.py --het` danh sách + chi tiết từng phiếu → script in bảng: phiếu | giờ mượn | xác nhận | Đ2 | quyết định.
 3. Bảng cho thấy phiếu L-3 có ghi chú "gia hạn bổ sung": đọc theo nghĩa thì đó là thêm giờ cho phiếu gốc, nên cộng giờ vào phiếu gốc rồi xét lại.
-4. Ghi `/tmp/plan.json` từ bảng → gửi từng phiếu → mở lại thấy đã đổi → script ghi tệp kết quả → đếm 3/3.
+4. Gửi từng phiếu theo bảng → mở lại thấy đã đổi → script ghi tệp kết quả → đếm 3/3.
 <!-- /vi_du -->
 <!-- /playbook -->

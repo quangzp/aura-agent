@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Đọc trang web thành chữ và bảng: python3 trang.py [--het] URL...
---het: lấy đủ mọi trang của bảng có phân trang, lưu ra tệp TSV. Chỉ đọc (GET), tự gửi cookie trong /app/.session."""
+--het: lấy đủ mọi trang của bảng có phân trang, lưu ra tệp TSV; API JSON phân trang (offset, page, next) thì gộp mọi trang vào một tệp JSON. Chỉ đọc (GET), tự gửi cookie trong /app/.session."""
 import html.parser
+import json
 import os
 import re
 import sys
@@ -199,6 +200,99 @@ def trang_khac(url, t):
     for i in range(2, min(max(so[ten]), MAX_TRANG) + 1):
         q = {**q0, ten: str(i)}
         yield up.urlunsplit((goc.scheme, goc.netloc, goc.path, up.urlencode(q), ""))
+
+
+_DS = ("items", "data", "results", "rows", "records", "list", "content")
+
+
+def ds_json(obj):
+    """Tên khóa và danh sách mục của một trang API JSON, hoặc (None, None)."""
+    if isinstance(obj, dict):
+        for k in _DS:
+            if isinstance(obj.get(k), list):
+                return k, obj[k]
+        ds = [k for k, v in obj.items() if isinstance(v, list) and v and all(isinstance(x, dict) for x in v)]
+        if len(ds) == 1:
+            return ds[0], obj[ds[0]]
+    return None, None
+
+
+def _so(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) else int(v) if isinstance(v, str) and v.isdigit() else None
+
+
+def tong_json(obj):
+    for k in ("total", "totalCount", "total_count", "count", "totalItems", "total_items"):
+        if (n := _so(obj.get(k))) is not None:
+            return n
+    return None
+
+
+def trang_sau_json(url, obj, da_lay):
+    """Địa chỉ trang kế của API JSON theo các kiểu phân trang thường gặp; None khi hết."""
+    goc = up.urlsplit(url)
+    q = dict(up.parse_qsl(goc.query, keep_blank_values=True))
+
+    def voi(**kv):
+        return up.urlunsplit((goc.scheme, goc.netloc, goc.path, up.urlencode({**q, **{k: str(v) for k, v in kv.items()}}), ""))
+
+    for k in ("next", "nextUrl", "next_url", "nextPage", "next_page"):
+        v = obj.get(k)
+        if isinstance(v, str) and v and not v.isdigit():
+            return up.urljoin(url, v)
+    for k in ("nextOffset", "next_offset"):
+        if k in obj:
+            n = _so(obj.get(k))
+            return voi(offset=n) if n is not None else None
+    for k in ("nextCursor", "next_cursor", "cursor"):
+        v = obj.get(k)
+        if isinstance(v, str) and v:
+            return voi(cursor=v)
+    for k in ("nextPage", "next_page"):
+        if (n := _so(obj.get(k))) is not None:
+            return voi(page=n)
+    trang = _so(obj.get("page")) or _so(q.get("page"))
+    so_trang = next((n for k in ("totalPages", "total_pages", "pages", "pageCount") if (n := _so(obj.get(k))) is not None), None)
+    if trang and so_trang:
+        return voi(page=trang + 1) if trang < so_trang else None
+    tong = tong_json(obj)
+    if tong is not None and da_lay < tong:
+        if "offset" in obj or "offset" in q:
+            return voi(offset=da_lay)
+        if "skip" in obj or "skip" in q:
+            return voi(skip=da_lay)
+        if trang:
+            return voi(page=trang + 1)
+    return None
+
+
+def het_json(url, obj, ten):
+    """Gộp mọi trang của API JSON vào một tệp; trả về dòng báo cho agent."""
+    khoa_ds, muc = ds_json(obj)
+    muc, n, thay = list(muc), 1, {json.dumps(x, sort_keys=True, ensure_ascii=False) for x in muc}
+    trang = obj
+    while n < MAX_TRANG and (u := trang_sau_json(url, trang, len(muc))):
+        ma, url, kieu, data = tai(u)
+        try:
+            trang = json.loads(data)
+        except ValueError:
+            break
+        _, moi = ds_json(trang)
+        moi = [x for x in moi or [] if json.dumps(x, sort_keys=True, ensure_ascii=False) not in thay]
+        if ma != 200 or not moi:
+            break
+        thay.update(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in moi)
+        muc += moi
+        n += 1
+    tong = tong_json(obj)
+    gop = {**obj, khoa_ds: muc}
+    for k in ("nextOffset", "next_offset", "next", "nextUrl", "next_url", "nextCursor", "next_cursor", "nextPage", "next_page"):
+        if k in gop:
+            gop[k] = None
+    with open(ten, "w", encoding="utf-8") as f:
+        json.dump(gop, f, ensure_ascii=False)
+    thieu = f" CHƯA ĐỦ: total={tong} nhưng chỉ lấy được {len(muc)} mục." if tong is not None and len(muc) < tong else ""
+    return f"[đủ {n} trang, {len(muc)} mục trong '{khoa_ds}'" + (f" (total={tong})" if tong is not None else "") + f", lưu ở {ten}: lọc bằng script.{thieu}]"
 
 
 def ten_luu(url, duoi):
@@ -449,7 +543,21 @@ def in_trang(url, het, gioi_han):
             f.write(data)
         if duoi == ".json":
             chu = data.decode("utf-8", "replace")
+            try:
+                obj = json.loads(chu)
+            except ValueError:
+                obj = None
+            khoa_ds, muc = ds_json(obj)
+            sau = trang_sau_json(that, obj, len(muc)) if khoa_ds else None
+            if het and sau:
+                bao = het_json(that, obj, ten + duoi)
+                print(chu[:gioi_han // 2] + ("\n[...]" if len(chu) > gioi_han // 2 else ""))
+                print(bao)
+                return
             print(chu if len(chu) <= gioi_han else f"{chu[:gioi_han]}\n[CÒN {len(chu) - gioi_han} KÝ TỰ CHƯA IN, bạn chưa thấy phần này. Đủ ở {ten + duoi}: lọc bằng script.]")
+            if sau:
+                tong = tong_json(obj)
+                print(f"[API CÓ NHIỀU TRANG: trang này chỉ có {len(muc)} mục" + (f" trong tổng {tong}" if tong is not None else "") + f". Tệp {ten + duoi} CHƯA ĐỦ; chạy lại với --het để gộp đủ mọi trang]")
             return
         print(f"{kieu}, đã lưu vào {ten + duoi}" + {".pdf": " (đọc bằng công cụ read_document)", ".png": " (xem bằng công cụ view_image)", ".jpg": " (xem bằng công cụ view_image)"}.get(duoi, ""))
         return

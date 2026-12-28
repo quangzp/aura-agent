@@ -21,9 +21,11 @@ _NO_TOOLS = "\n(Không nạp được /tmp/cong_cu ở bài này: dùng `curl`, 
 _IMAGE = {"png", "jpg", "jpeg"}
 _TEXT_DATA = {"log", "gz", "conf", "ini", "yaml", "yml", "env", "cfg", "json", "txt"}
 # Hướng làm theo đặc điểm của bài (không theo câu chữ nghiệp vụ). Tắt hết bằng HARNESS_PLAYBOOKS=0, hoặc chỉ bật vài cái: "web_policy,gui".
+# gui tắt mặc định: ở m_000006 làm bài màn hình chậm thêm ~100s và 5 bài hết giờ.
 PLAYBOOKS = ("web_policy", "doi_chieu", "gui", "tep")
+DEFAULT_PLAYBOOKS = {"web_policy", "doi_chieu", "tep"}
 _PB_ENV = os.environ.get("HARNESS_PLAYBOOKS")
-ENABLED_PLAYBOOKS = set(PLAYBOOKS) if _PB_ENV is None else {x.strip() for x in _PB_ENV.split(",") if x.strip()} & set(PLAYBOOKS)
+ENABLED_PLAYBOOKS = DEFAULT_PLAYBOOKS if _PB_ENV is None else {x.strip() for x in _PB_ENV.split(",") if x.strip()} & set(PLAYBOOKS)
 _OUT_RE = re.compile(r"/app/output/[\w./-]*")
 # Proxy ghi log thao tác ghi và chặn gửi lại y hệt ở bài web. Tắt mặc định cho tới khi đo xong trên bộ nhỏ.
 WRITE_PROXY = os.environ.get("HARNESS_WRITE_PROXY") == "1"
@@ -96,8 +98,9 @@ def pick_skills(instruction: str, files: list[str], *, screen: bool) -> list[str
     if os.environ.get("HARNESS_QUY_CHE") != "0" and re.search(r"quy (chế|định)|chính sách", instruction, re.I) and re.search(r"duyệt|từ chối|hoàn tiền|hạn mức|mã lý do", instruction, re.I):
         names.append("quy_che")
     pbs = pick_playbooks(features(instruction, files, screen=screen))
-    # Hướng làm có ra quyết định từng mục thì dùng chung bước lập kế hoạch và người duyệt của quy_che.
-    if pbs and set(pbs) & {"web_policy", "doi_chieu", "gui"} and "quy_che" not in names and os.environ.get("HARNESS_QUY_CHE") != "0":
+    # Không tự bật quy_che theo hướng làm (bước kế hoạch + người duyệt): ở m_000006 tăng số bài phải duyệt từ 24 lên 45,
+    # tốn thời gian mà người duyệt vẫn cho qua kế hoạch sai. Bật lại bằng HARNESS_PB_QUY_CHE=1.
+    if os.environ.get("HARNESS_PB_QUY_CHE") == "1" and pbs and set(pbs) & {"web_policy", "doi_chieu", "gui"} and "quy_che" not in names and os.environ.get("HARNESS_QUY_CHE") != "0":
         names.append("quy_che")
     return names + [f"pb_{n}" for n in pbs]
 

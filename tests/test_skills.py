@@ -54,10 +54,22 @@ def test_pick():
         del os.environ["HARNESS_QUY_CHE"]
     # Hướng làm theo đặc điểm hạ tầng: web + quy định + JSON; thêm chứng từ thì ghép đối chiếu; màn hình + JSON; tệp/thư mục.
     web = "Xử lý trên http://shop.local:8080/erp rồi ghi /app/output/answer.json"
-    assert p(web, ["/app/files/nq.pdf"], screen=False) == ["web", "pdf", "quy_che", "pb_web_policy"]
+    # Hướng làm không tự bật quy_che (chỉ khi HARNESS_PB_QUY_CHE=1); pb_gui tắt mặc định.
+    assert p(web, ["/app/files/nq.pdf"], screen=False) == ["web", "pdf", "pb_web_policy"]
     lai = p(web, ["/app/files/nq.pdf", "/app/files/ct/1.png", "/app/files/ct/2.png"], screen=False)
-    assert lai[-2:] == ["pb_web_policy", "pb_doi_chieu"] and "quy_che" in lai
-    assert p("Ghi /app/output/answer.json", [], screen=True) == ["quy_che", "pb_gui"]
+    assert lai[-2:] == ["pb_web_policy", "pb_doi_chieu"] and "quy_che" not in lai
+    os.environ["HARNESS_PB_QUY_CHE"] = "1"
+    try:
+        assert p(web, ["/app/files/nq.pdf"], screen=False) == ["web", "pdf", "quy_che", "pb_web_policy"]
+    finally:
+        del os.environ["HARNESS_PB_QUY_CHE"]
+    assert "gui" not in skills.ENABLED_PLAYBOOKS and p("Ghi /app/output/answer.json", [], screen=True) == []
+    old = skills.ENABLED_PLAYBOOKS
+    skills.ENABLED_PLAYBOOKS = set(skills.PLAYBOOKS)
+    try:
+        assert p("Ghi /app/output/answer.json", [], screen=True) == ["pb_gui"]
+    finally:
+        skills.ENABLED_PLAYBOOKS = old
     assert p("Xem màn hình rồi trả lời", [], screen=True) == []
     assert p("Sắp xếp vào /app/output/da_xep/", ["/app/files/a.txt"], screen=False)[-1] == "pb_tep"
     assert "pb_tep" not in p("Ghi /app/output/data.xlsx", ["/app/files/data.xlsx"], screen=False)

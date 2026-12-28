@@ -126,7 +126,7 @@ async def test_flow():
 
 async def test_playbook_strip_and_fallback():
     # Bài web + quy định + JSON: nạp hướng làm kèm ví dụ; ví dụ bị gỡ sau khi kế hoạch được duyệt.
-    de = "Xử lý các đề nghị trên http://erp.local/a theo /app/files/quy_che.pdf. Ghi /app/output/answer.json."
+    de = "Duyệt hoặc từ chối các đề nghị trên http://erp.local/a theo quy chế /app/files/quy_che.pdf. Ghi /app/output/answer.json."
     await run([sh("1", "python3 /tmp/tinh.py > /tmp/plan.json"), reply("OK"), sh("2", "ls"), fin, fin, fin], Env(), de)
     sys0 = lambda i: REQUESTS[i]["messages"][0]["content"]
     assert "Hướng làm: xét nhiều mục" in sys0(0) and "Ví dụ cách làm" in sys0(0), sys0(0)[-1500:]
