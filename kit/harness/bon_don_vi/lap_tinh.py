@@ -49,11 +49,31 @@ cong_thang_3 = sum(d["cong"] for d in so if d["loai"] == "trực" and d["ky"] ==
 
 Script lỗi hoặc sai chỗ nhỏ thì sửa thẳng {SCRIPT} rồi chạy lại, không viết lại từ đầu."""
 
+# Nối vào cuối script của model: in các loại dòng sổ, báo dòng sổ nhét mục của tập khác vào trong.
+KIEM_SO = '''
+
+# --- code kiểm sổ ---
+def _kiem_so(so):
+    if not isinstance(so, list) or not so or not all(isinstance(d, dict) for d in so):
+        return print("[Kiểm sổ] CHƯA ĐẠT: biến `so` không phải list các dict, hoặc rỗng.")
+    dem, long = {}, {}
+    for d in so:
+        k = str(d.get("loai"))
+        dem[k] = dem.get(k, 0) + 1
+        for c, v in d.items():
+            if isinstance(v, (list, dict, tuple, set)) and v:
+                long.setdefault(k, set()).add(c)
+    print("[Kiểm sổ] số dòng từng loại:", dem)
+    for k, c in long.items():
+        print(f"[Kiểm sổ] CHƯA ĐẠT: dòng loại {k!r} chứa danh sách {sorted(c)}. Mỗi mục trong đó phải là một dòng sổ riêng, với kỳ của riêng nó; ghi lại sổ rồi tra lại mọi kết quả.")
+_kiem_so(globals().get("so"))
+'''
+
 CHUA_LAP = "Error: chưa chạy, vì kết quả chưa ra từ sổ. Gọi `tinh` với MỘT script đủ ba phần dưới đây."
 EP_LAP = "Đã xem đủ dữ liệu, lượt này không chạy công cụ khác. Gọi `tinh` với script đủ ba phần: ghi sổ, tra sổ, in và ghi. Chưa chắc tên cột nào thì cho script in ra; chạy xong vẫn được xem và sửa tiếp."
 MOI_XEM = "\n\n[Script này mới xem dữ liệu, chưa ghi tệp kết quả. Giờ gọi `tinh` với script đủ ba phần: ghi sổ, tra sổ, in và ghi.]"
 NHAC_WEB = "Đã xem vài loại trang. Giờ viết MỘT script gửi qua `tinh`: tải đủ mọi mục của mọi tập bằng `doc_trang(url, het=True)` và `doc_nhieu_trang(list địa chỉ)`, lưu vào /tmp để lần sau khỏi tải lại, rồi làm luôn ba phần dưới đây. Chỉ khi còn loại trang chưa biết cấu trúc mới xem thêm."
-XONG = "\n\n[Số dòng từng loại và mẫu hợp lý thì gọi `bao_cao` luôn. Chỉ xem lại khi có số lạ: 0 dòng, thiếu loại, script báo lỗi.]"
+XONG = "\n\n[Mỗi tập dữ liệu gốc phải có loại dòng sổ riêng. Đủ loại, số dòng và mẫu hợp lý thì gọi `bao_cao` luôn. Chỉ xem lại khi có số lạ: 0 dòng, thiếu loại, script báo lỗi, sổ chưa đạt.]"
 SOI_THEM = "\nĐối chiếu thêm: mọi mục của mọi tập đã được ghi sổ chưa, kỳ ghi sổ có đủ các nhánh của quy định không, có kết quả nào lọc theo quy định của loại kết quả khác không."
 
 

@@ -220,6 +220,11 @@ QD = "Điều 3. Tiền hoàn. Trừ vào kỳ của đơn nếu lập trước 
 def test_lap_tinh():
     v = lt.tach_ve(QD)
     assert len(v) == 6 and v[0].startswith("Điều 3. Tiền hoàn. Trừ vào kỳ") and v[1] == "lập sau thì trừ vào tháng lập phiếu."
+    import contextlib, io
+    for so, co in (([{"loai": "đơn", "tien": 5}, {"loai": "hoàn", "tien": -1}], "{'đơn': 1, 'hoàn': 1}"), ([{"loai": "đơn", "hoan": [{"tien": 1}]}], "chứa danh sách ['hoan']"), ([], "rỗng")):
+        with contextlib.redirect_stdout(io.StringIO()) as ra:
+            exec(lt.KIEM_SO, {"so": so})
+        assert co in ra.getvalue(), ra.getvalue()
     assert lt.tach_ve("a   b   c\nd   e   f") == []
     # Ít quy định thì không bắt lập.
     assert "tinh" not in [t["function"]["name"] for t in lam(bao("bat_thuong"))[1].kw[0]["tools"]]

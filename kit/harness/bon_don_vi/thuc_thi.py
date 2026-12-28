@@ -478,7 +478,7 @@ async def lam_buoc(
             if ghi_ket_qua and not lap_tinh.co_so(args["script"]) and so_chan < lap_tinh.TRAN_CHAN and con_gio():
                 so_chan += 1
                 return doi_so(lap_tinh.CHUA_LAP), None
-            ra, _ = await execute_tool("write_file", json.dumps({"path": lap_tinh.SCRIPT, "content": args["script"]}), environment, deadline)
+            ra, _ = await execute_tool("write_file", json.dumps({"path": lap_tinh.SCRIPT, "content": args["script"] + (lap_tinh.KIEM_SO if ghi_ket_qua else "")}), environment, deadline)
             if ra.startswith("Error"):
                 return ra, None
             ra, _ = await execute_tool("shell", json.dumps({"command": f"python3 {lap_tinh.SCRIPT}", "timeout_sec": 120}), environment, deadline)
