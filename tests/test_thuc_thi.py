@@ -88,7 +88,7 @@ def test_xong_phai_soi():
     assert bc.trang_thai == "xong" and bc.luot == 3 and bc.loi_kiem == [] and "[1,2]" in log.kq[1] and "Chưa kết thúc" in log.kq[1]
     n = gia.kw[0]["messages"][1]["content"]
     assert "Xét đơn" in n and "QUY ĐỊNH DUYỆT" in n and "KẾT QUẢ B1" in n and "Đọc danh sách" in n and "tự áp quy định" in n
-    assert "{" not in tt.HE_THONG and tt.TEP_BANG_TRA in tt.HE_THONG
+    assert "{" not in tt.HE_THONG and "doc_bang_tra()" in tt.HE_THONG and "from co_ban import" in n
     k = [m for m in mem.muc.values() if m.nguon == "B2"]
     assert len(k) == 1 and "có khách mới" in k[0].nguyen_van and RA in k[0].nguyen_van
 
@@ -104,6 +104,23 @@ def test_bang_tra():
     assert list(kq) == ["Bảng A", "Bảng B"] and all(len(v) == 12 for v in kq.values()) and kq["Bảng A"]["45 d9"] == "À5"
     # Khóa trùng khác giá trị, hoặc quá ít cặp: không nhận.
     assert f("T\n" + "\n".join(f"A{i % 5} = {i}" for i in range(12))) == {} and f("T\nx = 1\ny = 2") == {}
+
+
+def test_thu_vien():
+    # Mô tả cho model phải khớp hàm thật: mọi hàm công khai đều được nhắc và ngược lại.
+    import inspect, re
+    sys.path.insert(0, str(tt._CO_BAN.parent))
+    import co_ban
+    ham = {k: v for k, v in vars(co_ban).items() if inspect.isfunction(v) and not k.startswith("_")}
+    assert set(re.findall(r"\b([a-z_]+)\(", tt.THU_VIEN)) == set(ham)
+    for ten, ts in re.findall(r"\b([a-z_]+)\(([^)]*=[^)]*)\)", tt.THU_VIEN):
+        assert set(re.findall(r"(\w+)=", ts)) <= set(inspect.signature(ham[ten]).parameters), ten
+
+
+def test_rut_bang_tra():
+    bang = "- 'VISCII': 4 cặp, ví dụ 'c1': 'Á'\n- 'B': 12 cặp, ví dụ 'x': 'y'"
+    chu = "#Q1 [quy_dinh]\nVISCII\nc1 = Á   c0 = À\nd1 = a   d0 = b\n\nKHÁC\nx = 1   y = 2\nVISCII\nchữ thường"
+    assert tt._rut_bang_tra(chu, bang) == "#Q1 [quy_dinh]\nVISCII\n(bảng 4 cặp, lấy bằng doc_bang_tra()['VISCII'])\n\nKHÁC\nx = 1   y = 2\nVISCII\nchữ thường"
 
 
 def test_sua_thi_soi_lai():
@@ -161,7 +178,7 @@ def test_doc_kem():
     _, _, log, _ = lam(sh("python3 /tmp/a.py"), sh("cat /app/a.txt"), sh("cat /app/c.txt"), bao("chua_xong"))
     assert ["QUY ĐỊNH B" in x for x in log.kq] == [False, True, False, False]
     f = lambda x: tt._tep_vua_doc("shell", json.dumps({"command": x}))
-    assert f("od -A x -t x1z /app/a.csv | head -20") == "/app/a.csv" and f("head -5 /tmp/chu/b.txt") == "/tmp/chu/b.txt"
+    assert f("od -A x -t x1z /app/a.csv | head -20") == "/app/a.csv" and f("cat /app/output/a.csv") is None and f("head -5 /tmp/chu/b.txt") == "/tmp/chu/b.txt"
     assert f("cat > /app/output/a.csv <<E") is None and f("cat /app/a.txt; python3 x.py") is None and tt._tep_vua_doc("shell", "{hỏng") is None
 
 

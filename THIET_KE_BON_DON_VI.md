@@ -290,7 +290,8 @@ Chỉ 6 bài mẫu có điểm thật. Lượt chạy chưa kiểm chứng thì 
 
 - Mỗi bước là một hội thoại mới: gói dữ liệu, chỉ dẫn nếu có, và công cụ `shell`, `write_file`, `view_image`, `read_document`, `bao_cao`; bài màn hình thêm `screen`. Chỉ có `nho_tim`, `nho_xem` khi gói chưa đưa hết memory.
 - **Tạm thời chưa dùng chỉ dẫn của đơn vị suy luận**: thực thi tự áp quy định trong gói dữ liệu.
-- Việc cơ học mà code làm chắc chắn được thì không để model làm: liệt kê tệp, tách chữ PDF, tách bảng `khóa = giá trị`. Bảng không chắc đủ cặp thì bỏ, vì bảng thiếu hại hơn không có.
+- Việc cơ học mà code làm chắc chắn được thì không để model làm: liệt kê tệp, tách chữ PDF, tách bảng `khóa = giá trị`. Bảng không chắc đủ cặp thì bỏ, vì bảng thiếu hại hơn không có. Bảng đã tách thì script lấy từ tệp, không in lại trong context.
+- Script của model gọi thư viện `co_ban`: đọc, đổi kiểu, làm tròn, ghi tệp. Thư viện chỉ có hàm mà kết quả đoán trước được; gặp giá trị không rõ thì báo lỗi, không tự chọn. Việc phải suy nghĩ (chọn bảng mã, hiểu ghi chú, áp quy định) vẫn do model viết. Là thư viện chứ không phải công cụ rời, vì mỗi lần gọi công cụ tốn một lượt.
 - `v-swift` hay mở mỗi tệp một lượt dù đã có nội dung, nên lần đầu nó mở một tệp thì kèm luôn mọi tệp chữ nhỏ.
 - Chưa tin lời báo "xong": code kiểm tệp trước, rồi model phải nhìn lại đúng nội dung cuối cùng của tệp. Sửa tệp thì phải nhìn lại.
 - Tối đa 18 lượt mỗi bước; mấy lượt cuối khóa công cụ đọc, lượt cuối chỉ để báo cáo.
@@ -336,6 +337,7 @@ Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v
 | `kinh_nghiem.py`, `kinh_nghiem.json` | lưu ý của từng đơn vị |
 | `suy_luan.py` | `GIAI_BUOC`, `PHAN_TICH`, mức suy luận |
 | `thuc_thi.py` | vòng gọi công cụ trong một bước |
+| `../cong_cu/co_ban.py` | thư viện cho script của model trong container |
 
 Dùng lại `llm.py` (thử lại, đổi model), `tools.py`, `documents.py`, `screen.py`, `verify.py`, `trajectory.py`. Mọi request của cả bốn đơn vị phải có trong `trajectory.json`.
 

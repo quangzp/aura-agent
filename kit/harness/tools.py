@@ -34,8 +34,8 @@ KEEP_FILE_IMAGES = 6
 # Mở đầu mọi đoạn thay thế khi rút gọn hội thoại; lệnh ghi có dấu này là model chép lại đoạn thay thế, không phải nội dung thật.
 RUT_GON = "[RUT_GON:"
 _REREAD_RE = re.compile(r"đọc lại: ([^\]|]+)")
-# Để script của model và /tmp/cong_cu dùng được openpyxl; container không cài sẵn.
-_PYTHONPATH = "export PYTHONPATH=/tmp/cong_cu/thu_vien.zip${PYTHONPATH:+:$PYTHONPATH}\n"
+# Để script của model dùng được co_ban.py và openpyxl; container không cài sẵn.
+_PYTHONPATH = "export PYTHONPATH=/tmp/cong_cu/thu_vien.zip:/tmp/cong_cu${PYTHONPATH:+:$PYTHONPATH}\n"
 # Model hay gõ tên công cụ như một lệnh shell.
 _TOOL_AS_CMD_RE = re.compile(r"(?:^|&&|\|\||[;\n])\s*(view_image|read_document|read_file|write_file|note|finish|screen)\s")
 # Phần lệnh chạy trước (có thể trống) rồi tới một lời gọi đọc tệp ở cuối, ví dụ "convert a.png b.png && view_image b.png".

@@ -1,0 +1,106 @@
+"""Thư viện cơ bản cho script trong container: đúng điều được bảo, không rõ thì báo lỗi."""
+import datetime as dt, sys, tempfile
+from fractions import Fraction
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parents[1] / "kit"
+sys.path[:0] = [str(KIT / "harness" / "cong_cu"), str(KIT / "harness" / "cong_cu" / "thu_vien.zip")]
+sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8")
+import co_ban as cb
+import openpyxl
+
+
+def loi(f, *a, **kw):
+    try:
+        f(*a, **kw)
+    except ValueError as e:
+        return str(e)
+    raise AssertionError(f"{f.__name__}{a} phải báo lỗi")
+
+
+def test_giai_ma():
+    b = {"61 f9": "á", "61": "@", "f9": "ù", "01": "Ú"}
+    assert cb.giai_ma(b"x\x61\xf9\xf9\x01\xaa", b) == "xáùÚ" + cb.HONG
+    assert cb.giai_ma(b"", b) == "" and cb.giai_ma(b"\xe5", {"e5": "ồ"}) == "ồ"
+
+
+def test_ten_bang(d):
+    cu, cb.doc_bang_tra = cb.doc_bang_tra, lambda: {"VISCII": {"e5": "ồ"}}
+    try:
+        (d / "a.csv").write_bytes(b"ten\nH\xe5\n")
+        assert cb.giai_ma(b"H\xe5", "VISCII") == "Hồ" == cb.doc_csv(d / "a.csv", bang="VISCII")[0]["ten"]
+        assert "VISCII" in loi(cb.giai_ma, b"x", "TCVN3")
+    finally:
+        cb.doc_bang_tra = cu
+
+
+def test_doc_csv(d):
+    p = d / "a.csv"
+    p.write_bytes("\ufeffma,ten\n1,An\n\n2,\"Bình\nMinh\"\n3\n4, x ,y\n".encode())
+    r = cb.doc_csv(p)
+    assert [(x["ma"], x["ten"], x["_dong"]) for x in r] == [("1", "An", 2), ("2", "Bình\nMinh", 4), ("3", "", 6), ("4", " x ", 7)], r
+    assert [bool(x["_loi"]) for x in r] == [False, False, True, True] and r[0]["_tep"] == "a.csv"
+    p.write_bytes(b"ma,ten\n1,H\xe5\n2,\xaa\n")
+    assert "không phải" in loi(cb.doc_csv, p)
+    r = cb.doc_csv(p, bang={"e5": "ồ"})
+    assert r[0]["ten"] == "Hồ" and r[0]["_loi"] == "" and "ten" in r[1]["_loi"]
+    p.write_text("a,a\n1,2\n")
+    assert "trùng" in loi(cb.doc_csv, p) and cb.doc_csv(p, tieu_de=False)[1]["B"] == "2"
+
+
+def test_ngay():
+    n = dt.date(2026, 3, 5)
+    assert all(cb.doi_ngay(x) == n for x in ("05/03/2026", "5-3-2026", " 05.03.2026 ", "2026-03-05", dt.datetime(2026, 3, 5, 8), n))
+    assert cb.doi_ngay("05/03/2026", "mdy") == dt.date(2026, 5, 3)
+    for x in ("31/04/2025", "29/02/2025", "13-25-2025", "05/03/26", "05/03-2026", "", None, "05/03/2026 08:00", 46000):
+        loi(cb.doi_ngay, x)
+
+
+def test_tien():
+    assert [cb.doi_tien(x) for x in ("1.250.000 đ", "1,250,000", "1 250 000 VNĐ", "-5.000", "1250000", 7, 7.0, "0 đồng")] == [1250000, 1250000, 1250000, -5000, 1250000, 7, 7, 0]
+    for x in ("1.25", "1.250,50", "1.250,000", "12.50", "abc", "", None, 1.5, True, "1.2500"):
+        loi(cb.doi_tien, x)
+
+
+def test_lam_tron():
+    assert [cb.lam_tron(x) for x in (0.5, 2.5, -2.5, 1.005, "2.4999", Fraction(5, 2))] == [1, 3, -3, 1, 2, 3]
+    assert cb.lam_tron(1234500, 1000) == 1235000 and cb.lam_tron(1234499, 1000) == 1234000
+    loi(cb.lam_tron, 5, 0)
+
+
+def test_ghi(d):
+    r = [{"a": 'x,"y', "b": None, "_dong": 2}, {"a": "Ấ", "b": 3}]
+    cb.ghi_csv(d / "m/k.csv", r, ["b", "a"])
+    assert (d / "m/k.csv").read_bytes().decode() == 'b,a\n,"x,""y"\n3,Ấ\n'
+    cb.ghi_csv(d / "k2.csv", r, ["b"], tieu_de=False)
+    assert (d / "k2.csv").read_text() == '""\n3\n'
+    # Thiếu cột thì báo, và không để lại tệp dở.
+    assert "thiếu cột ['c']" in loi(cb.ghi_csv, d / "k3.csv", r, ["a", "c"]) and not (d / "k3.csv").exists()
+    cb.ghi_json(d / "k.json", {"x": "Ấ"})
+    assert "Ấ" in (d / "k.json").read_text(encoding="utf-8")
+    assert "đầu vào" in loi(cb.ghi_json, "/app/files/x.json", 1) and "đầu vào" in loi(cb.ghi_json, "/app/output/../files/x.json", 1)
+
+
+def test_xlsx(d):
+    p, q = d / "a.xlsx", d / "b.xlsx"
+    cb.ghi_xlsx(p, [{"Mã": "A", "Tiền": 5}, {"Mã": "B", "Tiền": None}], ["Mã", "Tiền"], sheet="Sổ")
+    assert cb.doc_xlsx(p) == [{"Mã": "A", "Tiền": 5, "_dong": 2}, {"Mã": "B", "Tiền": None, "_dong": 3}]
+    wb = openpyxl.load_workbook(p)
+    wb["Sổ"]["B2"].number_format = "0.00"
+    wb.create_sheet("Hai")["A1"] = "=1+1"
+    wb.save(p)
+    assert "nhiều sheet" in loi(cb.doc_xlsx, p) and "công thức" in loi(cb.doc_xlsx, p, "Hai")
+    assert cb.doc_xlsx(p, "Sổ", vung="A2:B3", tieu_de=False)[0] == {"A": "A", "B": 5, "_dong": 2}
+    cb.sua_xlsx(p, q, "Sổ", {"B3": 9})
+    w = openpyxl.load_workbook(q)
+    assert w["Sổ"]["B3"].value == 9 and w["Sổ"]["B2"].number_format == "0.00" and w["Hai"]["A1"].value == "=1+1"
+    assert openpyxl.load_workbook(p)["Sổ"]["B3"].value is None
+
+
+if __name__ == "__main__":
+    for ten, ham in list(globals().items()):
+        if ten.startswith("test_"):
+            with tempfile.TemporaryDirectory() as t:
+                ham(*([Path(t)] if ham.__code__.co_argcount else []))
+            print("ok", ten)
