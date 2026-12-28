@@ -219,7 +219,7 @@ Mã: `#Q` quy định, `#Y` yêu cầu, `#D` dữ liệu, `#K` kết quả bư�
 
 Cách chọn:
 
-1. **Cả memory không quá 2.500 token thì đưa hết.** Chọn lúc này chỉ bớt vài trăm token, mà tốn một lượt gọi và có thể thiếu quy định.
+1. **Cả memory không quá 2.500 token thì đưa hết**; bài web đã tải đủ thì 14.000. Chọn lúc này bớt chẳng bao nhiêu, mà tốn một lượt gọi và có thể thiếu quy định; ở bài web, đưa thừa vẫn rẻ hơn mở lại từng trang.
 2. Lớn hơn thì **code** lấy các mã trong `can_du_lieu`, mục khớp từ khóa của `can_biet`, rồi kéo theo quy định cùng điều và mục phải đọc cùng.
 3. Phần `can_biet` chưa khớp mục nào thì hỏi **`v-flash`** một lượt ngắn: nó xem danh mục và chỉ trả về mã.
 
@@ -229,6 +229,7 @@ Gói luôn kèm map, và cuối gói liệt kê những mục **chưa đưa vào
 |---|---|
 | Thực thi | 6.000 token |
 | Suy luận | 12.000 token |
+| Cả hai, bài web đã tải đủ | 18.000 token |
 
 Hết chỗ thì dữ liệu và bối cảnh chỉ còn tên, không hạ quy định. Quy định vẫn không vừa thì báo plan tách bước.
 
@@ -236,9 +237,15 @@ Thiếu thì thực thi tự tra bằng `nho_xem(mã)`, `nho_tim(từ khóa)`. �
 
 ### 6.4. Bài mà dữ liệu nằm trong phần mềm
 
-Ở bài web và màn hình, phần lớn dữ liệu chưa đọc được lúc đầu. Map ghi nguồn đó là `CHƯA ĐỌC`; bước 1 là thu thập (`doc`), sau đó plan được xét một lần khi đã có dữ liệu thật.
+**Bài web: code thu đủ nguồn ngay từ đầu, không trông vào model nhớ mở từng thư, từng tệp kèm.** Bỏ sót một tệp kèm là quyết định sai mà không ai biết.
 
-Riêng bài tra cứu số liệu trên web (mục 7.2) thì **code tự tải**, không nhờ model mò trang: đi theo liên kết (chỉ GET, tránh trang thoát, xóa, duyệt), lấy đủ các trang của danh sách và mọi trang chi tiết, gom thành vài tập phẳng. Cả cột cùng một dạng thì mới đổi ra số hoặc ngày. Tập chỉ lặp lại tập khác thì bỏ, kẻo cộng hai lần. Memory giữ mô tả từng tập: cột, kiểu, giá trị, chỗ trống, cột nào tra sang tập nào, vài dòng mẫu. Trang dựng bằng JavaScript thì chưa tải được.
+- Tải mọi trang của mọi danh sách và mọi trang chi tiết, chỉ bằng GET, tránh trang thoát, xóa, duyệt. Trang dựng bằng JavaScript thì đọc qua API mà chính trang đó gọi.
+- Giữ cả chữ tự do trên trang (thân thư, nội dung yêu cầu) và tệp kèm. Bản scan, ảnh thì chép chữ, có đánh dấu là chữ chép.
+- Gom thành các tập phẳng. Cả cột cùng một dạng thì mới đổi ra số hoặc ngày. Tập chỉ lặp lại tập khác thì bỏ, kẻo cộng hai lần.
+- Memory giữ mô tả từng tập (cột, kiểu, chỗ trống, cột nào tra sang tập nào), từng tệp kèm và của mục nào. Tập nhỏ thì đưa nguyên. Tập lớn thì đưa riêng các mục dính tới mã mà đề và chứng từ nhắc tới, lần theo vài bước.
+- Phần nào chưa tải được thì ghi rõ là thiếu, và không dùng cách làm ở mục 7.2.
+
+Đã tải đủ thì plan bỏ bước `doc`. Bài màn hình chưa có phần này: map ghi `CHƯA ĐỌC`, bước 1 là thu thập, sau đó plan được xét một lần khi đã có dữ liệu thật.
 
 ## 7. Đơn vị suy luận
 
@@ -268,21 +275,30 @@ Riêng bài tra cứu số liệu trên web (mục 7.2) thì **code tự tải**
 - Câu trả lời theo mẫu ngắn: quyết định, căn cứ (mã quy định), việc phải làm. Không yêu cầu trình bày dài.
 - Bước `ghi` không hoàn tác được thì không để `bo_qua`, trừ khi quyết định đã có sẵn từ bước trước.
 
-### 7.2. Bài tính số liệu: suy luận viết quy tắc, code áp
+### 7.2. Bài nhiều quy định: suy luận viết quy tắc, code áp
 
 ```mermaid
 flowchart LR
-    A["Code tải mọi bảng<br/>của web vào memory"] --> B["v-pro viết 2 hàm<br/>ghi_so, tra_so (1 request)"]
-    B --> C["Code chạy trên<br/>mọi mục, kiểm sổ"]
-    C -- "chưa đạt, tối đa 2 lần" --> B
-    C -- "đạt" --> D(["Code ghi tệp kết quả"])
-    A -. "không tải đủ" .-> E["Thực thi làm như thường"]
-    C -. "vẫn hỏng" .-> E
+    A["Memory đã đủ nguồn"] --> B{"Kết quả là<br/>số liệu theo kỳ?"}
+    B -- "phải" --> S["GHI SỔ<br/>mỗi mục một phần đóng góp"]
+    B -- "không" --> X["BẢNG XÉT<br/>mỗi đối tượng một dòng,<br/>mỗi điều kiện một cột"]
+    S --> C["Code áp lên mọi mục, kiểm"]
+    X --> C
+    C -- "lỗi, tối đa 2 lần" --> D["v-pro sửa hàm sai"]
+    D --> C
+    C -- "có chỗ đáng ngờ, 1 lần" --> R["v-pro xem lại,<br/>trích câu quy định rồi mới sửa"]
+    R --> C
+    C -- "đạt" --> K(["Tệp kết quả,<br/>hoặc danh sách việc cho bước thao tác"])
+    C -. "vẫn hỏng" .-> E["Thực thi làm như thường"]
 ```
 
-- Dùng khi bài chỉ tra cứu trên web, gọn trong một bước `tinh` và có nhiều quy định.
-- Model **không chọn mục nào thuộc kỳ nào**; nó viết quy tắc cho một mục bất kỳ, code áp lên tất cả. `ghi_so` thấy dữ liệu mà không được nhắc tới câu hỏi; `tra_so` thấy câu hỏi mà không có dữ liệu gốc. Nhờ vậy không thể lọc tập này theo kỳ của tập kia rồi sót mục được chuyển kỳ.
-- Code kiểm: sổ đúng dạng, mọi tập đều có dòng sổ, trừ tập chỉ để tra cứu hoặc đã khai lý do không dùng. Code không biết quy tắc đúng hay sai về nghĩa.
+- Dùng khi bài web đã tải đủ và có nhiều quy định. Bài một nguồn, ít điều kiện thì không cần.
+- `v-pro` viết quy tắc trong **một request**, chia hai hàm: hàm lập sổ hoặc bảng, và hàm ra kết quả **chỉ được nhìn sổ hoặc bảng**. Liệt kê đủ dữ kiện trước, quyết sau, nên không thể lọc sẵn theo kết quả mong muốn.
+- Bảng xét ghi giá trị thật rồi mới tới đúng/sai, và giữ cả đối tượng bị loại. Bảng trong tệp của bài được đổi thành tập cùng kho với dữ liệu web.
+- **Lời văn thì model đọc rồi điền, không viết code tách chữ.** Số, ngày, phép đếm thì ngược lại, luôn do code.
+- Còn bước thao tác phía sau thì kết quả là danh sách việc đủ giá trị phải điền, để thực thi không phải đọc lại quy định.
+- **Kiểm nguồn chưa dùng.** Nguồn có trong memory mà quy tắc không đụng tới thì phải nêu lý do. Cùng một lần nhắc đó còn hỏi về cột trống ở mọi dòng, việc thiếu thông tin, nhóm mục bị loại hẳn khỏi sổ (hay do áp quy định của một loại kết quả cho tất cả).
+- Code chỉ thấy dấu hiệu bỏ sót, không biết quy tắc đúng hay sai về nghĩa.
 - `v-pro` hết hạn mức thì chờ, lâu quá mới nhờ `v-flash`. Không dùng `v-swift`.
 
 ## 8. Đơn vị thực thi
@@ -340,8 +356,10 @@ Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v
 | `thuc_thi.py` | vòng gọi công cụ trong một bước |
 | `huong_dan.py` | hướng dẫn dùng công cụ theo loại tệp |
 | `lap_tinh.py` | công cụ `tinh`: ghi sổ rồi tra sổ |
+| `thu_nguon.py` | luồng ở mục 6.4 |
 | `quy_tac.py` | luồng ở mục 7.2 |
-| `../cong_cu/thu_web.py`, `ap_quy_tac.py` | chạy trong container: tải mọi bảng của web; chạy hai hàm quy tắc và kiểm sổ |
+| `../cong_cu/thu_web.py`, `tach_bang.py` | chạy trong container: tải phần mềm web; đổi bảng trong tệp thành tập |
+| `../cong_cu/ap_quy_tac.py`, `ap_bang_xet.py` | chạy trong container: áp quy tắc và kiểm sổ, kiểm bảng xét |
 | `../cong_cu/co_ban.py` | thư viện cho script của model trong container |
 
 Dùng lại `llm.py` (thử lại, đổi model), `tools.py`, `documents.py`, `screen.py`, `verify.py`, `trajectory.py`. Mọi request của cả bốn đơn vị phải có trong `trajectory.json`.
