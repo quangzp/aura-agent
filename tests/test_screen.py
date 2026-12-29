@@ -183,7 +183,7 @@ def test_loop_prompt_and_notes() -> None:
         asyncio.run(loop.run_loop(client=c2, model="m", instruction="Mở app trên DISPLAY=:99", environment=FakeEnv(), context=ctx, trajectory=tl2))
         assert calls[0][0] == prompts.SYSTEM_PROMPT + prompts.SCREEN_PROMPT and SCREEN_TOOL["function"]["name"] in calls[0][1]
         assert prompts.SCREEN_PROMPT.strip() in calls[1][0] and "Quy định A" in calls[1][0]
-        assert tl2.steps[1]["tool_results"][0]["output"] == prompts.SCREEN_FINISH_CHECK
+        assert tl2.steps[1]["tool_results"][0]["output"].startswith(prompts.SCREEN_FINISH_CHECK)
         assert tl2.steps[2]["tool_results"][0]["output"] == "Đã kết thúc: done"
 
         calls.clear()
@@ -207,7 +207,7 @@ def test_loop_prompt_and_notes() -> None:
             assert len(tl4.steps) == 4
             assert tl4.steps[0]["tool_results"][0]["output"].startswith("Chưa kết thúc: kiểm tra tự động")
             assert tl4.steps[1]["tool_results"][0]["output"].startswith("Chưa kết thúc: kiểm tra tự động")
-            assert tl4.steps[2]["tool_results"][0]["output"] == prompts.SCREEN_FINISH_CHECK
+            assert tl4.steps[2]["tool_results"][0]["output"].startswith(prompts.SCREEN_FINISH_CHECK)
             assert tl4.steps[3]["tool_results"][0]["output"] == "Đã kết thúc: done"
 
             real_max = loop.MAX_MODEL_CALLS

@@ -90,12 +90,14 @@ class DieuPhoi:
         viec_sau = any(b.loai == "ghi" for b in self.plan.buoc[self.plan.buoc.index(buoc) + 1:])
         ra = await quy_tac.lam(
             self.mem, buoc, de=self.de, environment=self.environment, client=self.client, pool=self.pool, model=[self.model_manh, self.model_nhanh],
-            trajectory=self.trajectory, deadline=han, dau_vao=self.dau_vao, goc_gio=self.bat_dau, kieu=kieu, viec_sau=viec_sau,
+            trajectory=self.trajectory, deadline=han, dau_vao=self.dau_vao, goc_gio=self.bat_dau, kieu=kieu, viec_sau=viec_sau, viec_de=self.plan.viec_de,
         )
         if ra is None:
             return None
         bc = thuc_thi.BaoCao(buoc.id, "xong", ra[-TRAN_KET_QUA:], luot=1)
-        self.mem.them_ket_qua(buoc.id, f"Kết quả {buoc.id}: {buoc.muc_tieu[:80]}", (f"Quyết định, làm theo `viec` rồi nộp theo `ket_luan` ({quy_tac.BANG_XET}):\n" if viec_sau else "") + ra[-TRAN_KET_QUA:])
+        da_ghi = await thu_nguon.ghi_som(self.environment, self.mem.dau_ra, han) if viec_sau else []
+        dau = f"Quyết định, làm đủ `viec` ({quy_tac.BANG_XET}); tệp nộp theo `ket_luan`" + (f", code đã ghi sẵn {', '.join(da_ghi)}, chỉ sửa nếu có việc không làm được" if da_ghi else "") + ":\n"
+        self.mem.them_ket_qua(buoc.id, f"Kết quả {buoc.id}: {buoc.muc_tieu[:80]}", (dau if viec_sau else "") + ra[-TRAN_KET_QUA:])
         self.bao_cao.append(bc)
         return bc
 

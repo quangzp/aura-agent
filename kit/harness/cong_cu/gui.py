@@ -5,6 +5,8 @@ Biểu mẫu:  python3 gui.py URL_TRANG --form ACTION 'tên=giá trị' ...
            URL_TRANG là trang có biểu mẫu. Ô không nêu thì giữ giá trị đang có trên trang, kể cả ô ẩn.
 API JSON:  python3 gui.py --api URL_API 'tên=chuỗi' 'tên:=JSON' ...      (--pt PUT nếu không phải POST)
 Xác nhận:  python3 gui.py --tiep      gửi biểu mẫu trên trang mà lần gửi ngay trước trả về.
+Nhiều mục: python3 gui.py --loat VIEC.json      tệp là list {"url": trang có biểu mẫu, "form": ACTION, "o": {"tên": "giá trị"}}, hoặc
+           {"api": URL_API, "o": {...}}; gửi lần lượt, tự bấm qua trang hỏi xác nhận khi trang chỉ nhắc lại đúng các giá trị vừa gửi.
 Giá trị dài hoặc nhiều dòng: 'tên=@/tmp/tep.txt'. Bị chặn mà vẫn chắc chắn muốn gửi: thêm --ep."""
 import hashlib
 import json
@@ -19,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import trang
 
 SO = os.path.join(trang.LUU, "da_gui.json")
+SO_VIEC = os.path.join(trang.LUU, "so_thao_tac.jsonl")  # mọi lần gửi đã được nhận, để đối chiếu cuối bài
 TRANG_TIEP = os.path.join(trang.LUU, "trang_tiep.json")
 MAX_KQ = 1500
 TAI_TEP = "tự điền, file"  # trang.py ghi kiểu ô như vậy cho <input type=file>
@@ -178,9 +181,58 @@ def dong_chu(t):
     return [m if isinstance(m, str) else " | ".join(h) for m in t.muc for h in ([None] if isinstance(m, str) else trang.cac_hang(m))]
 
 
+def ghi_so_viec(dich, cap, hien):
+    with open(SO_VIEC, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"luc": time.strftime("%H:%M:%S"), "toi": dich, "o": dict(cap) if cap else hien[:600]}, ensure_ascii=False) + "\n")
+
+
+def gui_loat(tep):
+    """Gửi từng mục trong tệp. Một mục hỏng không chặn mục khác, nhưng hỏng liền ba mục thì dừng vì thường là sai chung một chỗ."""
+    try:
+        with open(tep, encoding="utf-8") as f:
+            ds = json.load(f)
+        assert isinstance(ds, list) and ds and all(isinstance(x, dict) and isinstance(x.get("o", {}), dict) and (x.get("url") or x.get("api")) for x in ds)
+    except (OSError, ValueError, AssertionError) as e:
+        raise Chan(f"tệp {tep} phải là list không rỗng gồm {{'url', 'form', 'o'}} hoặc {{'api', 'o'}} ({type(e).__name__}: {e})") from None
+    hong, lien = [], 0
+    for k, x in enumerate(ds, 1):
+        print(f"--- {k}/{len(ds)}")
+        try:
+            co = {"--ep": False, "--api": bool(x.get("api")), "--tiep": False, "--pt": x.get("pt") or "POST", "--form": x.get("form")}
+            if co["--api"]:
+                cap = list(x.get("o", {}).items())
+            else:
+                cap = [(n, str(v)) for n, g in x.get("o", {}).items() for v in (g if isinstance(g, list) else ["" if g is None else g])]
+            ma, tiep = mot(co, x.get("api") or x["url"], cap)
+            if not ma and tiep:
+                ma, tiep = mot({"--ep": False, "--api": False, "--tiep": True, "--pt": "POST", "--form": None}, "", [], cap)
+            loi = "chưa được nhận" if ma else "còn hỏi thêm một trang nữa, mở lại trang của mục này" if tiep else ""
+        except Chan as e:
+            loi = str(e)
+            print(f"CHƯA GỬI: {loi}")
+        lien = lien + 1 if loi else 0
+        if loi:
+            hong.append(k)
+        if lien == 3:
+            print(f"DỪNG vì hỏng liền 3 mục; chưa làm từ mục {k + 1}." if k < len(ds) else "")
+            hong += range(k + 1, len(ds) + 1)
+            break
+    print(f"=== Xong {len(ds) - len(hong)}/{len(ds)} mục." + (f" CHƯA XONG các mục: {', '.join(map(str, hong))}. Sửa rồi chạy lại chỉ với các mục đó." if hong else " Mở lại một trang để chắc là đã đổi đúng."))
+    return int(bool(hong))
+
+
 def main():
-    co, url, cap = doc_tham_so(sys.argv[1:])
+    a = sys.argv[1:]
     os.makedirs(trang.LUU, exist_ok=True)
+    if "--loat" in a:
+        if len(a) != 2 or a[0] != "--loat":
+            raise Chan("viết đúng: gui.py --loat /tmp/viec.json")
+        return gui_loat(a[1])
+    return mot(*doc_tham_so(a))[0]
+
+
+def mot(co, url, cap, cap_goc=None):
+    """Gửi một lần. Trả về (mã lỗi, trang có hỏi xác nhận không)."""
     truoc, that, gt = [], url, []
     tiep = lay_trang_tiep()
     if co["--api"]:
@@ -224,7 +276,8 @@ def main():
         ma, that, loai, data = gui(dich, co["--pt"], than, kieu)
     except Exception as e:
         print(f"KHÔNG RÕ máy chủ đã nhận hay chưa ({type(e).__name__}: {e}). Mở lại trang xem trước, đừng gửi lại ngay.")
-        return 1
+        ghi_so_viec(dich, cap or cap_goc, f"KHÔNG RÕ đã nhận chưa: {hien}")
+        return 1, False
     if ma >= 400:
         so.pop(dau_van)
     print(f"=== Máy chủ trả về HTTP {ma}" + (f", chuyển tới {that}" if that != dich else ""))
@@ -251,7 +304,9 @@ def main():
     if ma >= 400 or xac_nhan:
         with open(SO, "w", encoding="utf-8") as f:
             json.dump(so, f)
-    return int(ma >= 400)
+    else:
+        ghi_so_viec(dich, cap or cap_goc, hien)
+    return int(ma >= 400), xac_nhan
 
 
 if __name__ == "__main__":

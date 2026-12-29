@@ -380,7 +380,8 @@ async def execute_tool(
         if name == "screen" and screen_state is not None:
             from .screen import run_screen
 
-            return await run_screen(args, environment, deadline, screen_state)
+            vision = {"client": client, "model": model, "pool": pool, "trajectory": trajectory} if client is not None and pool is not None else None
+            return await run_screen(args, environment, deadline, screen_state, vision)
         if name == "finish":
             return _finish(args)
         avail = "shell, write_file, view_image, read_document, note, finish" + (", screen" if screen_state is not None else "")

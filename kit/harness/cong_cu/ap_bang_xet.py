@@ -9,6 +9,7 @@ import copy
 import glob
 import json
 import os
+import re
 import runpy
 import sys
 import traceback
@@ -38,6 +39,30 @@ def viec_trong(kq):
     viec = kq.get("viec") if isinstance(kq, dict) else None
     o = [f"việc {i} ({' '.join(str(x) for x in v.values() if isinstance(x, (str, int)) and x != '')[:80]}): `{k}` để trống" for i, v in enumerate(viec or [], 1) if isinstance(v, dict) for k, x in v.items() if x == ""]
     return o[:10]
+
+
+MA = re.compile(r"\b[A-Za-z]{1,6}-?\d{2,}[\w-]*\b")
+
+
+def viec_sot(kq):
+    """Mục có kết luận mà không có việc nào: thường là quên bấm duyệt, đóng, chứ không phải được để nguyên."""
+    if not isinstance(kq, dict) or not isinstance(kq.get("viec"), list) or not isinstance(kq.get("ket_luan"), (dict, list)):
+        return []
+    khoa = []  # chỉ tính mã đứng làm khóa hoặc làm phần tử danh sách: mã nằm trong thông tin kèm theo thì không phải mục phải làm
+
+    def di(v, sau=0):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if MA.fullmatch(str(k)):
+                    khoa.append(k)
+                elif sau < 3:
+                    di(x, sau + 1)
+        elif isinstance(v, list):
+            khoa.extend(x for x in v if isinstance(x, str) and MA.fullmatch(x))
+    di(kq["ket_luan"])
+    chu = json.dumps(kq["viec"], ensure_ascii=False)
+    sot = [k for k in dict.fromkeys(khoa) if k not in chu]
+    return [f"có kết luận cho {', '.join(sot[:12])} nhưng `viec` không có thao tác nào cho các mục này; đề có bắt duyệt, từ chối, đóng, gửi gì cho chúng không?"] if sot else []
 
 
 def cot_trong(bang):
@@ -76,7 +101,8 @@ def main():
         if not loi:
             print("Kết quả:")
             loi += ghi(kq := m["quyet"](bang), tep)
-            for x in cot_trong(bang) + viec_trong(kq) + chua_dung(vao, script, chung_tu, khong_dung) if not loi else []:
+            kq = kq.get(tep[0], kq) if isinstance(kq, dict) else kq
+            for x in cot_trong(bang) + viec_trong(kq) + viec_sot(kq) + chua_dung(vao, script, chung_tu, khong_dung) if not loi else []:
                 print(XEM + x)
     except Exception:
         loi = ["script lỗi:\n" + "\n".join(traceback.format_exc().strip().splitlines()[-6:])]

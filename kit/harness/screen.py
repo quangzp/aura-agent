@@ -97,6 +97,16 @@ def screen_tool(http: bool = False) -> dict[str, Any]:
         if http
         else "Phím xdotool như ctrl+a, Tab, Return, Enter, Esc, PageDown (cho key)."
     )
+    doc = {
+        "read": {
+            "type": ["array", "null"],
+            "items": {"type": "integer"},
+            "description": (
+                "Đọc cả loạt trong MỘT lần gọi, thay cho tự cuộn và tự mở từng trang. [] là đọc trang đang hiện từ đầu tới cuối; [12, 15, 18] là lần lượt bấm từng ô số đó, đọc hết trang mở ra rồi quay lại. "
+                "Chữ đọc được giữ lại tới cuối bài. Chỉ đưa số của LIÊN KẾT mở trang hoặc tệp, không đưa nút làm thay đổi dữ liệu. Dùng thì để `actions` là []; không dùng thì null."
+            ),
+        }
+    } if http else {}
     return {
         "type": "function",
         "function": {
@@ -109,6 +119,7 @@ def screen_tool(http: bool = False) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
+                    **doc,
                     "commit": {
                         "type": ["object", "null"],
                         "description": (
@@ -116,6 +127,7 @@ def screen_tool(http: bool = False) -> dict[str, Any]:
                             "không bấm nút loại này thì để null. Có ô nào đang hiện khác giá trị cần có thì công cụ sẽ không bấm."
                         ),
                         "properties": {
+                            "item": {"type": "string", "description": "Mã của mục sắp được ghi nhận (số phiếu, số đơn, mã khách...), chép đúng từ ảnh."},
                             "button": {"type": "string", "description": "Chữ trên nút sắp bấm."},
                             "fields": {
                                 "type": "array",
@@ -131,7 +143,7 @@ def screen_tool(http: bool = False) -> dict[str, Any]:
                                 },
                             },
                         },
-                        "required": ["button", "fields"],
+                        "required": ["item", "button", "fields"],
                     },
                     "actions": {
                         "type": "array",
@@ -359,16 +371,19 @@ mark_latest() {
 
 @dataclass
 class ScreenState:
-    """Per-task display check status, mark map, consecutive unchanged click points, and finish flag."""
+    """Per-task display check status, mark map, consecutive unchanged click points, and what has been read or committed."""
 
     checked: bool = False
     dead_clicks: list[tuple[int, int]] = field(default_factory=list)
     marks: dict[int, tuple[int, int]] = field(default_factory=dict)
-    finish_checked: bool = False
     http: bool = False
     boxes: dict[int, tuple[int, int, int, int]] = field(default_factory=dict)
     browser: bool = True
     signature: str | None = None
+    # Memory của bài màn hình: chữ các trang đã đọc (screen_doc.py) và sổ các lần bấm nút ghi nhận.
+    da_doc: dict[str, str] = field(default_factory=dict)
+    lan_doc: int = 0
+    so: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def height(self) -> int:
@@ -464,7 +479,7 @@ def _resolve_pos(
 def _validate_actions(
     args: dict[str, Any], marks: dict[int, tuple[int, int]], height: int = SCREEN_HEIGHT, *, http: bool = False, browser: bool = True
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
-    if extra := sorted(set(args) - {"actions", "commit"}):
+    if extra := sorted(set(args) - {"actions", "commit", "read"}):
         return None, f"Error (screen): tham số không hợp lệ: {', '.join(extra)}"
     raw = args.get("actions")
     if not isinstance(raw, list) or len(raw) > MAX_ACTIONS:
@@ -496,7 +511,7 @@ def _validate_actions(
             if http and browser and y < 34:
                 return None, "Error (screen): không bấm thanh tab, dễ đóng mất phần mềm. Đổi tab bằng phím ctrl+1, ctrl+2."
             if http and browser and x > 1262 and y > 86:
-                return None, 'Error (screen): không bấm thanh cuộn. Cuộn bằng {"type": "scroll", "amount": 10}, số âm là cuộn lên.'
+                return None, 'Error (screen): không bấm thanh cuộn. Cuộn bằng {"type": "scroll", "amount": 4}, số âm là cuộn lên.'
             parsed.append({"type": atype, "x": x, "y": y, "mark": mark})
         elif atype == "type":
             if not isinstance(text := item.get("text"), str) or not text:
@@ -769,6 +784,23 @@ def _commit_error(commit: Any) -> str | None:
     )
 
 
+def _ghi_so(commit: Any, state: ScreenState, lines: list[str]) -> None:
+    """Ghi vào sổ một lần bấm nút ghi nhận, để cuối bài so với tệp kết quả."""
+    if isinstance(commit, str):
+        try:
+            commit = json.loads(commit)
+        except ValueError:
+            return
+    if not isinstance(commit, dict) or not str(commit.get("button") or "").strip():
+        return
+    fields = commit.get("fields") if isinstance(commit.get("fields"), list) else []
+    state.so.append({
+        "muc": str(commit.get("item") or "").strip(), "nut": str(commit["button"]).strip(),
+        "o": {str(f.get("name")): str(f["needed"]) for f in fields if isinstance(f, dict) and f.get("needed")},
+        "doi": any("màn hình đổi" in x for x in lines) and not any("LỖI" in x for x in lines),
+    })
+
+
 async def _check_health(environment: BaseEnvironment, deadline: float, http: bool = False) -> str | None:
     if (timeout := _exec_timeout(HEALTH_TIMEOUT_SEC, deadline)) is None:
         return "Error (screen): đã hết thời gian thực hiện."
@@ -837,12 +869,33 @@ async def _fetch_screen_image(
     return data, False, None
 
 
+async def _read_pages(read: list[int], environment: BaseEnvironment, deadline: float, state: ScreenState, vision: dict[str, Any]) -> tuple[str | list[dict[str, Any]], bool]:
+    from .screen_doc import doc
+
+    if not state.checked:
+        if health_err := await _check_health(environment, deadline, http=True):
+            return health_err, False
+        state.checked = True
+    if not state.browser:
+        return "Error (screen): `read` chỉ dùng khi trình duyệt đang ở trên cùng; xem bằng `actions`.", False
+    report = await doc(read, environment, deadline, state, **vision)
+    # Đánh số lại màn hình hiện tại để bấm tiếp được ngay.
+    out, _ = await run_screen({"actions": []}, environment, deadline, state)
+    if isinstance(out, str):
+        return f"{report}\n{out}", False
+    return [{"type": "text", "text": f"{report}\nẢnh dưới là màn hình hiện tại, có đánh số."}, *out[1:]], False
+
+
 async def run_screen(
-    args: dict[str, Any], environment: BaseEnvironment, deadline: float, state: ScreenState
+    args: dict[str, Any], environment: BaseEnvironment, deadline: float, state: ScreenState, vision: dict[str, Any] | None = None
 ) -> tuple[str | list[dict[str, Any]], bool]:
     """Validate, verify display once, run a batch of screen actions, and return annotated PNG."""
     if isinstance(args.get("actions"), str):
         args = {**args, "actions": _loose_actions(args["actions"])}
+    if isinstance(args.get("read"), str):
+        args = {**args, "read": _loose_actions(args["read"])}
+    if isinstance(read := args.get("read"), list) and state.http and vision and all(map(_is_int, read)) and not args.get("actions"):
+        return await _read_pages(read, environment, deadline, state, vision)
     args, label_notes = _redirect_labels(args, state) if state.http else (args, [])
     actions, err = _validate_actions(args, state.marks, state.height, http=state.http, browser=state.browser)
     if err is not None or actions is None:
@@ -874,6 +927,7 @@ async def run_screen(
             return init_err, False
         if not lines:
             return _screen_err(state.http, _last_lines(res.stderr or res.stdout or f"exit {res.return_code}")), False
+        _ghi_so(args.get("commit"), state, lines)
     parsed_marks, mark_failed = _parse_marks(res.stdout or "")
     seen = re.search(r"^__SCREEN__\t([01])\t(\w+)$", res.stdout or "", re.M)
     state.signature = seen[2] if seen else None

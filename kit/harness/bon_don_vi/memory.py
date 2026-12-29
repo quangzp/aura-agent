@@ -41,6 +41,8 @@ TRAN_MAP = 1_200
 # Số nguồn được model bóc tách và số ảnh được chép chữ lúc đầu; phần còn lại chỉ tách bằng code.
 MAX_NGUON_MODEL = 8
 MAX_ANH = 6
+NHIEU_SCAN = 3
+ANH_MOT_LUOT = 6
 MAX_ANH_BYTE = 4_000_000
 # Khớp từ khóa dưới mức này thì coi là chưa tìm thấy, phải nhờ model chọn.
 NGUONG_KHOP = 0.6
@@ -421,6 +423,28 @@ async def chep_chu(environment: BaseEnvironment, duong_dan: str, **kw: Any) -> s
     return chu if chu.strip() and documents.UNREAD_MARKER not in chu else None
 
 
+async def chep_nhieu(environment: BaseEnvironment, thu_muc: str, duong_dan: list[str], **kw: Any) -> dict[str, str]:
+    """Chữ của nhiều bản scan và ảnh, mỗi request chép cả loạt trang của nhiều tệp. Tệp không chép được trọn thì không có trong kết quả."""
+    chung = {"client": kw["client"], "model": kw["model"], "trajectory": kw["trajectory"], "pool": kw["pool"]}
+    cache: dict[tuple[str, int], str] = {}
+    so_trang: dict[str, int] = {}
+    anh = [(p, 1, p) for p in duong_dan if not p.lower().endswith(".pdf")]
+    sem = asyncio.Semaphore(documents.MAX_CONCURRENT_PAGES)
+    lo = [anh[i:i + ANH_MOT_LUOT] for i in range(0, len(anh), ANH_MOT_LUOT)]
+    viec = [documents._transcribe_batch(sem, environment, kw["client"], kw["model"], kw["trajectory"], kw["deadline"], x, kw["pool"]) for x in lo]
+    if len(anh) < len(duong_dan):
+        viec.append(documents.read_document({"path": thu_muc}, environment, kw["deadline"], cache=cache, page_counts=so_trang, **chung))
+    for k in await asyncio.gather(*viec, return_exceptions=True):
+        if isinstance(k, dict):
+            cache.update(k)
+    ra = {}
+    for p in duong_dan:
+        trang = [cache.get((p, i), documents.UNREAD_MARKER) for i in range(1, so_trang.get(p, 1) + 1)]
+        if "".join(trang).strip() and documents.UNREAD_MARKER not in trang:
+            ra[p] = "\n".join(trang)
+    return ra
+
+
 async def dung_memory(
     environment: BaseEnvironment, instruction: str, *, client: AsyncOpenAI, pool: ModelPool, model: str,
     trajectory: TrajectoryLogger, deadline: float,
@@ -444,8 +468,9 @@ async def dung_memory(
         if loai == "pdf":
             trang = t["trang"]
             if t["trang_anh"]:
-                cache: dict[tuple[str, int], str] = {}
-                await documents.read_document({"path": dd}, environment, deadline, client=client, model=model, trajectory=trajectory, cache=cache, page_counts={}, pool=pool)
+                cache = cache_scan
+                if any((dd, i) not in cache for i in t["trang_anh"]):
+                    await documents.read_document({"path": dd}, environment, deadline, client=client, model=model, trajectory=trajectory, cache=cache, page_counts={}, pool=pool)
                 trang = [cache.get((dd, i), documents.UNREAD_MARKER) if i in t["trang_anh"] else x for i, x in enumerate(trang, 1)]
                 hong = [i for i in t["trang_anh"] if documents.UNREAD_MARKER in trang[i - 1]]
                 n.nghi_ngo = "chữ chép từ bản scan, có thể sai"
@@ -463,6 +488,13 @@ async def dung_memory(
         return None
 
     tep = quet["tep"]
+    # Nhiều bản scan thì chép chung một loạt: mỗi tệp một request là chạm trần số request mỗi phút.
+    cache_scan: dict[tuple[str, int], str] = {}
+    if sum(1 for t in tep if t["loai"] == "pdf" and t["trang_anh"]) >= NHIEU_SCAN:
+        try:
+            await documents.read_document({"path": "/app"}, environment, deadline, client=client, model=model, trajectory=trajectory, cache=cache_scan, page_counts={}, pool=pool)
+        except Exception:
+            pass  # tệp nào chưa có chữ thì đọc riêng ở dưới
     nguon_tep: dict[str, Nguon] = {}
     for t in tep:
         n = nguon_tep[t["duong_dan"]] = mem.them_nguon(t["duong_dan"], {"van_ban": "văn bản", "bang": "bảng", "anh": "ảnh", "khac": "tệp khác"}.get(t["loai"], t["loai"]))

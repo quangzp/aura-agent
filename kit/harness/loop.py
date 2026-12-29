@@ -17,6 +17,7 @@ from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_comp
 from .prompts import MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
 from .screen import ScreenState, screen_tool
 from .skills import prepare
+from .screen_doc import phan_memory, so_voi_ket_qua
 from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool, is_progress
 from .trajectory import TrajectoryLogger
 from .verify import check, format_problems, missing_outputs, snapshot
@@ -149,6 +150,8 @@ async def run_loop(
     recent_calls: list[tuple[list[tuple[str, str]], str | None]] = []
     prev_step: tuple[list[tuple[str, str]], list[Any], list[dict[str, Any]]] | None = None
 
+    screen_checks = 0
+    prev_doc = ""
     completed = False
     try:
         input_snapshot, skills = await asyncio.gather(
@@ -276,10 +279,10 @@ async def run_loop(
                         screen_state=screen_state,
                         pool=pool,
                     )
-                    if notes != prev_notes:
-                        messages[0]["content"] = (
-                            base_system + "\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes)
-                        )
+                    da_doc = phan_memory(screen_state) if screen_state is not None else ""
+                    if notes != prev_notes or da_doc != prev_doc:
+                        prev_doc = da_doc
+                        messages[0]["content"] = base_system + da_doc + ("\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes) if notes else "")
                     if (
                         name == "finish"
                         and done
@@ -293,10 +296,12 @@ async def run_loop(
                             verify_blocks += 1
                             output = format_problems(problems)
                             done = False
-                        elif screen_state is not None and not screen_state.finish_checked:
-                            screen_state.finish_checked = True
-                            output = SCREEN_FINISH_CHECK
-                            done = False
+                        elif screen_state is not None:
+                            so, thieu = await so_voi_ket_qua(screen_state, environment, instruction, deadline)
+                            if screen_checks < (2 if thieu else 1):
+                                screen_checks += 1
+                                output = SCREEN_FINISH_CHECK + so
+                                done = False
                 tool_msg: dict[str, Any] = {"role": "tool", "tool_call_id": tc_id, "content": output}
                 messages.append(tool_msg)
                 step_msgs.append(tool_msg)

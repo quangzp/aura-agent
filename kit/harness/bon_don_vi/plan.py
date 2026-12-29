@@ -61,6 +61,8 @@ class Plan:
     du_phong: bool = False
     # Bài có thao tác làm thay đổi phần mềm. Không thì chẳng có gì phải tách bước.
     sua_phan_mem: bool = False
+    # Từng loại thao tác mà đề hoặc quy định đòi làm trên phần mềm.
+    viec_de: list[str] = field(default_factory=list)
 
     def json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False, indent=1)
@@ -102,8 +104,10 @@ LOI_NHAC = """Bạn là trợ lý lập kế hoạch. Bạn chỉ sắp xếp c�
   "so_muc": null,
   "kiem": "dấu hiệu cụ thể cho biết bước đã xong và đúng"
 }}],
+"viec_de": [{{"viec": "một loại thao tác phải làm trên phần mềm", "buoc": "B2"}}],
 "khong_lien_quan": {{"#Q09": "lý do ngắn"}}}}
 
+- `viec_de`: rà lại đề và quy định, kê đủ mọi loại thao tác bắt buộc trên phần mềm, mỗi loại một phần tử, cả việc dành cho mục được chấp nhận lẫn mục bị từ chối (duyệt, từ chối kèm lý do, gửi thư báo, đóng yêu cầu...); `buoc` là bước `ghi` sẽ làm việc đó. Đề chỉ cho phép chứ không bắt thì ghi thêm "(được phép)". `sua_phan_mem` là false thì để [].
 - `can_du_lieu`: chỉ dùng mã có trong danh sách dưới. {gan_ma}
 - `gia_dinh`: điều chưa kiểm được mà nếu sai thì phải đổi các bước. Thường là []. Không ghi chuyện hiển nhiên như phiên còn hạn, thư mục tồn tại, dữ liệu đúng.
 - `so_muc`: chỉ ghi khi bước tạo đúng một tệp và đề đã cho biết chắc tệp có bao nhiêu mục: số dòng dữ liệu của CSV, số phần tử của mảng JSON, số khóa ngoài cùng của đối tượng JSON. Không thì null.
@@ -174,6 +178,16 @@ def doc_plan(data: dict[str, Any], mem: Memory, dau_ra: list[str] | None = None)
         buoc.append(x)
     klq = data.get("khong_lien_quan")
     plan = Plan(buoc, {(k if k in mem.nguon else ma([k])[0]): str(v) for k, v in klq.items() if k.strip()} if isinstance(klq, dict) else {}, loi=loi, sua_phan_mem=co_phan_mem(mem) and (dau_ra is not None or data.get("sua_phan_mem") is not False))
+    if plan.sua_phan_mem and dau_ra is None:
+        la_ghi = {x.id for x in buoc if x.loai == "ghi"}
+        ke_viec = [v for v in data.get("viec_de") or [] if isinstance(v, dict) and str(v.get("viec") or "").strip()] if isinstance(data.get("viec_de"), list) else []
+        plan.viec_de = [" ".join(str(v["viec"]).split()) for v in ke_viec]
+        if not la_ghi:
+            plan.loi.append("đề đòi thay đổi phần mềm mà không có bước `ghi` nào thao tác")
+        elif sot := [str(v["viec"]) for v in ke_viec if str(v.get("buoc")) not in la_ghi]:
+            plan.loi.append(f"việc chưa thuộc bước `ghi` nào: {'; '.join(sot)}")
+        if plan.viec_de and (cuoi := next((x for x in reversed(buoc) if x.loai == "ghi"), None)):
+            cuoi.kiem = f"{cuoi.kiem.rstrip('. ;')}; đã làm đủ mọi mục thuộc từng loại việc: {'; '.join(plan.viec_de)}".lstrip("; ")
     chinh_plan(plan, mem)
     plan.loi += kiem_plan(plan, mem, dau_ra, sua_giua_chung=dau_ra is not None)
     return plan

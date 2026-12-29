@@ -127,10 +127,9 @@ def test_rut_bang_tra():
     assert tt._rut_bang_tra(chu, bang) == "#Q1 [quy_dinh]\nVISCII\n(bảng 4 cặp, lấy bằng doc_bang_tra()['VISCII'])\n\nKHÁC\nx = 1   y = 2\nVISCII\nchữ thường"
 
 
-def test_sua_thi_soi_lai():
-    # Sau khi soi mà sửa tệp thì phải nhìn bản mới; không sửa thì nhận luôn.
-    bc, _, log, _ = lam(sh("ghi [1]"), bao(), sh("ghi [2]"), bao(), bao())
-    assert bc.trang_thai == "xong" and bc.luot == 5 and "[2]" in log.kq[3]
+def test_soi_mot_lan():
+    bc, _, log, _ = lam(sh("ghi [1]"), bao(), sh("ghi [2]"), bao())
+    assert bc.trang_thai == "xong" and bc.luot == 4 and "[1]" in log.kq[1]
 
 
 def test_thieu_tep():

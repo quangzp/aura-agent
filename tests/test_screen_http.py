@@ -284,7 +284,7 @@ def test_loop_http() -> None:
             assert set(c.models) == {"f"} and calls[0][0] == prompts.SYSTEM_PROMPT + prompts.SCREEN_HTTP_PROMPT
             assert len(scr) == 1 and "1280x720" in scr[0]["function"]["description"] and "xdotool" not in json.dumps(scr[0]).lower()
             assert tl.steps[0]["tool_results"][0]["output"].startswith("Error (shell): bài này chỉ được làm qua màn hình")
-            assert tl.steps[1]["tool_results"][0]["output"] == prompts.SCREEN_FINISH_CHECK
+            assert tl.steps[1]["tool_results"][0]["output"].startswith(prompts.SCREEN_FINISH_CHECK)
             assert tl.steps[2]["tool_results"][0]["output"] == "Đã kết thúc: done"
             assert not any("curl http://gui.local" in cmd for cmd in env.commands)
         def shot(tid, item):

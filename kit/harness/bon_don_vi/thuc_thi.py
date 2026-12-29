@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import verify
-from . import huong_dan, lap_tinh
+from . import huong_dan, lap_tinh, thu_nguon
 from ..context import compact_history
 from ..errors import ErrorTracker
 from ..llm import create_completion
@@ -42,8 +42,8 @@ LUOT_CHOT = 4
 GIAY_CHOT = 60.0
 # Chừng này lượt mà mới chỉ đọc, chưa chạy script nào, thì nhắc bắt tay vào làm.
 LUOT_DOC = 3
-# Số lần cho model nhìn lại tệp kết quả; sửa xong thì được nhìn lại bản mới.
-TRAN_SOI = 3
+# Số lần cho model nhìn lại tệp kết quả. Bước mà code đã so được với phần mềm thì không cần nhìn lại nữa.
+TRAN_SOI = 1
 TRAN_CHU_TEP = 3_000
 RUT_GON_TOKEN = 24_000
 # Lời hệ thống và gói dữ liệu của bước: không bao giờ rút gọn.
@@ -57,7 +57,7 @@ TRAN_DAU_TEP = 4_000
 LUAT_WEB = {
     "doc": "Bước này chỉ ĐỌC phần mềm: không gửi, sửa, duyệt gì. Lấy đủ mọi trang, mọi mục và chi tiết từng mục mà đề nhắc tới, rồi lưu trọn ra tệp. `ket_qua` nói rõ tệp nào có khóa hoặc cột nào, bao nhiêu mục.",
     "tinh": "Bước này chỉ QUYẾT ĐỊNH và ghi tệp: không gửi, sửa, duyệt gì trên phần mềm. Dữ liệu của bước trước nằm trong tệp đã nêu; thiếu thì được mở thêm trang để đọc.",
-    "ghi": "Bước này THAO TÁC trên phần mềm theo đúng quyết định của bước trước. Mỗi thao tác chỉ gửi một lần, gửi xong mở lại trang xem đã đổi chưa. Tệp kết quả ghi theo điều đã làm được thật.",
+    "ghi": "Bước này THAO TÁC trên phần mềm theo đúng quyết định của bước trước, làm đủ mọi việc đề đòi. Mở một mục xem biểu mẫu, gửi thử một mục, thấy đúng thì gửi các mục còn lại trong MỘT lần bằng `gui.py --loat`; mỗi thao tác chỉ gửi một lần. Không phải mở lại từng trang để kiểm: khi báo cáo, code tự tải lại phần mềm và so. Tệp kết quả ghi theo điều đã làm được thật.",
 }
 LUAT_TRA_CUU = "Bài này chỉ tra cứu: không gửi, sửa, duyệt gì trên phần mềm. Tự lấy dữ liệu bằng script, tính luôn và ghi tệp kết quả."
 DA_TAI = " Code đã tải sẵn dữ liệu của phần mềm thành tệp JSON, nêu trong phần dữ liệu của bước: script đọc thẳng các tệp đó, đừng mở lại từng trang."
@@ -121,6 +121,12 @@ SOI = """Chưa kết thúc. Đây là nội dung tệp kết quả đang có tr�
 {tep}
 
 Xem như bạn đang kiểm bài của người khác: từng giá trị có đọc được và hợp lý không, đủ mục chưa, có đúng từng quy định và ngoại lệ không, đúng tên cột và định dạng không. Có chỗ sai thì tìm nguyên nhân rồi sửa. Đúng hết thì gọi `bao_cao` lại."""
+DOI_CHIEU = """Chưa kết thúc. Code vừa tải lại phần mềm và so với lúc đầu bài.
+
+Đã đổi thật:
+{doi}
+{chua}{lech}
+Việc nào đề bắt làm mà chưa có trong phần "Đã đổi thật" thì làm nốt ngay, nhiều việc cùng loại thì dùng `gui.py --loat`; việc đã có thì không gửi lại. Mục nào đổi sai thì sửa nếu phần mềm cho phép. Tệp kết quả phải khớp với điều đã làm được. Xong hết, hoặc đúng ra phải như vậy, thì gọi `bao_cao` lại."""
 CHI_DOC = "\n[Mấy lượt vừa rồi chỉ đọc. Quy định và dữ liệu đã có đủ ở trên; lượt tới hãy viết và chạy script tạo kết quả, thiếu gì thì script in ra.]"
 CHOT = "Còn {n} lượt, lượt cuối chỉ để gọi `bao_cao`. Ghi kết quả ra tệp theo đúng định dạng; phần nào chưa làm được thì nói rõ khi báo cáo."
 CHOT_GIO = "Sắp hết giờ. Làm nốt việc bắt buộc còn thiếu, ghi tệp kết quả rồi gọi `bao_cao` ngay; không kiểm lại những gì đã kiểm."
@@ -330,6 +336,11 @@ def _tep_vua_doc(ten: str, tho: str) -> str | None:
     return m[1] if m else None
 
 
+def _ke_doi(kq: dict[str, Any]) -> str:
+    dong = [f"- `{t}`: {json.dumps(x, ensure_ascii=False)[:500]}" for t, ds in kq["doi"].items() for x in ds[:15]]
+    return "\n".join(dong)[:6000] or "- (không có gì đổi)"
+
+
 def _loi_tep(buoc: Buoc, tep: dict[str, Any]) -> list[str]:
     loi = [f"chưa có tệp {p}" for p in buoc.tep if tep.get(p) is None]
     loi += [f"tệp {p} rỗng" for p in buoc.tep if tep.get(p) and not tep[p]["byte"]]
@@ -408,7 +419,8 @@ async def lam_buoc(
     doc_counts: dict[str, int] = {}
     da_soi: list[Any] = []
     lap = nhac_loi = da_lam = nhac_gio = False
-    da_lap = False
+    da_lap = da_doi_chieu = False
+    doi_chieu = web and mem.da_tai and plan.sua_phan_mem and buoc.loai == "ghi"
     so_ep = so_chan = luot_so = 0
 
     def con_gio() -> bool:
@@ -426,7 +438,7 @@ async def lam_buoc(
 
     async def nhan(args: dict[str, Any]) -> tuple[str, BaoCao | None]:
         """Kiểm lời báo cáo; trả lời lại model nếu chưa nhận."""
-        nonlocal nhac_loi, so_chan
+        nonlocal nhac_loi, so_chan, da_doi_chieu
         if args.get("trang_thai") not in TRANG_THAI or not str(args.get("ket_qua") or "").strip():
             return f"Error (bao_cao): cần `trang_thai` ({' | '.join(TRANG_THAI)}) và `ket_qua`.", None
         bc = BaoCao(buoc.id, args["trang_thai"], str(args["ket_qua"]).strip(), *(_chuoi(args.get(k)) for k in ("bang_chung", "gia_dinh_sai", "phat_hien_moi")), luot=luot)
@@ -442,9 +454,21 @@ async def lam_buoc(
         if loi and not nhac_loi and not het:
             nhac_loi = True
             return "Chưa kết thúc, kiểm tra tự động thấy:\n" + "\n".join(f"- {x}" for x in loi) + "\nSửa rồi gọi `bao_cao` lại. Nếu đúng ra phải như vậy thì gọi lại và nói lý do trong `ket_qua`.", None
+        if doi_chieu and not da_doi_chieu and not het and (kq := await thu_nguon.doi_chieu(environment, de, buoc.tep, deadline)):
+            da_doi_chieu = True
+            # Mọi việc đã thấy dấu vết và tệp đúng như kết luận đã xét: không cần hỏi lại model.
+            if kq["co_viec"] and not kq["chua"] and not kq["lech"]:
+                bc.loi_kiem = loi
+                bc.bang_chung.append("code đã tải lại phần mềm và thấy đủ các việc")
+                return "Đã nhận báo cáo.", bc
+            chua = "\nChưa thấy dấu vết của các việc này:\n" + "\n".join(f"- {json.dumps(v, ensure_ascii=False)[:600]}" for v in kq["chua"][:20]) + "\n" if kq["chua"] else ""
+            lech = f"\nTệp {', '.join(kq['lech'])} đang có:\n" + "\n".join(truncate_text(tep[p]["chu"], TRAN_CHU_TEP) for p in kq["lech"] if (tep or {}).get(p)) + f"\nkhác với kết luận của bước quyết định:\n{json.dumps(kq['ket_luan'], ensure_ascii=False)[:TRAN_CHU_TEP]}\n" if kq["lech"] else ""
+            if not kq["co_viec"]:
+                lech += "\nTệp kết quả đang có:\n" + "\n".join(f"--- {p}\n{truncate_text(t['chu'], TRAN_CHU_TEP)}" for p, t in (tep or {}).items() if t) + "\n"
+            return DOI_CHIEU.format(doi=_ke_doi(kq), chua=chua, lech=lech), None
         ban = {p: t["ma"] for p, t in (tep or {}).items() if t}
         # Dữ liệu vừa tải về thì không có gì để soi bằng mắt.
-        if ban and buoc.loai != "doc" and ban not in da_soi and len(da_soi) < TRAN_SOI and not het:
+        if ban and not da_doi_chieu and buoc.loai != "doc" and ban not in da_soi and len(da_soi) < TRAN_SOI and not het:
             da_soi.append(ban)
             return SOI.format(tep="\n\n".join(f"--- {p}{f' ({tep[p]['so']} mục)' if tep[p]['so'] is not None else ''}\n{truncate_text(tep[p]['chu'], TRAN_CHU_TEP)}" for p in ban)) + (lap_tinh.SOI_THEM if da_lap else ""), None
         bc.loi_kiem = loi

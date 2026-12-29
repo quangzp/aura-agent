@@ -101,7 +101,12 @@ def test_bat_loi():
     p = pl.doc_plan(d, mem_mau(web=False))
     assert p.loi == [] and [(b.id, b.phu_thuoc, b.can_biet) for b in p.buoc] == [("B1", [], ["bảng mã"])] and "việc B2" not in p.buoc[0].muc_tieu
     d = {"buoc": [buoc("B1", "tinh", muc="tat", tep=["/app/output/answer.json"])], "khong_lien_quan": {"N3": "đề không cần"}}
-    assert pl.doc_plan(d, mem_mau()).loi == []
+    assert pl.doc_plan({**d, "sua_phan_mem": False}, mem_mau()).loi == []
+    # Đề đòi thao tác thì phải có bước thao tác, và mỗi loại việc phải thuộc một bước như thế.
+    assert "không có bước `ghi`" in pl.doc_plan(d, mem_mau()).loi[0]
+    d = {**tot(), "viec_de": [{"viec": "duyệt phiếu", "buoc": "B3"}, {"viec": "gửi thư báo", "buoc": "B2"}]}
+    p = pl.doc_plan(d, mem_mau())
+    assert p.loi == ["việc chưa thuộc bước `ghi` nào: gửi thư báo"] and "duyệt phiếu; gửi thư báo" in p.buoc[-1].kiem
     # Ghi mà cả chuỗi trước nó không ai suy luận; suy luận ở bước xa hơn thì được.
     assert "không bước nào trước nó suy luận" in loi(lambda b: b[1].update(muc_suy_luan="bo_qua"))
     assert loi(lambda b: (b[1].update(muc_suy_luan="bo_qua"), b[0].update(muc_suy_luan="tat"))) == ""

@@ -57,7 +57,9 @@ flowchart TD
     E -- "không" --> G["Thực thi làm bước"]
     F --> G
     G --> H["Báo cáo, lưu kết quả vào memory"]
-    H --> I{"Code kiểm:<br/>có điều kiện sửa plan?"}
+    H --> V{"Bước thao tác:<br/>phần mềm đã đổi đủ chưa?"}
+    V -- "thiếu" --> G
+    V -- "đủ" --> I{"Code kiểm:<br/>có điều kiện sửa plan?"}
     I -- "không" --> D
     I -- "có" --> J["Plan: xét plan"]
     J -- "giữ nguyên" --> D
@@ -111,6 +113,8 @@ Code ép quy tắc này: các bước cùng loại đứng liền nhau bị gộ
 
 - `can_biet` nói nhu cầu bằng lời, `can_du_lieu` ghi các mã plan đã biết chắc. Memory lo phần còn lại (mục 6.3).
 - `gia_dinh` chỉ ghi điều mà nếu sai thì phải đổi các bước.
+
+- `viec_de` (của cả plan) kê mọi loại thao tác mà đề và quy định đòi trên phần mềm; loại nào cũng phải thuộc một bước `ghi`. Bước quyết định và bước thao tác đều nhận danh sách này.
 
 **Model soạn, code sửa.** Lỗi hay gặp thì code tự sửa, không tốn lượt gọi: gộp bước chia vụn, gắn quy định bị quên vào mọi bước làm việc, bắt đối chiếu bản gốc khi nguồn có thể sai. Code không bao giờ gộp một bước có thể là thao tác vào bước quyết định. Lỗi khác thì model được sửa một lần; hỏng hẳn thì dùng plan dự phòng theo đúng cách chia ở 4.1.
 
@@ -245,7 +249,22 @@ Thiếu thì thực thi tự tra bằng `nho_xem(mã)`, `nho_tim(từ khóa)`. �
 - Memory giữ mô tả từng tập (cột, kiểu, chỗ trống, cột nào tra sang tập nào), từng tệp kèm và của mục nào. Tập nhỏ thì đưa nguyên. Tập lớn thì đưa riêng các mục dính tới mã mà đề và chứng từ nhắc tới, lần theo vài bước.
 - Phần nào chưa tải được thì ghi rõ là thiếu, và không dùng cách làm ở mục 7.2.
 
-Đã tải đủ thì plan bỏ bước `doc`. Bài màn hình chưa có phần này: map ghi `CHƯA ĐỌC`, bước 1 là thu thập, sau đó plan được xét một lần khi đã có dữ liệu thật.
+Đã tải đủ thì plan bỏ bước `doc`.
+
+**Bài màn hình: ảnh cũng đổi thành chữ trong memory.** Model chỉ ra các ô cần mở, code mở lần lượt, cuộn hết trang, chụp từng đoạn rồi gửi cả loạt ảnh trong một request để chép chữ. Chữ nằm trong lời hệ thống tới cuối bài.
+
+- Trước khi bấm ô kế tiếp, code so chỗ sắp bấm với ảnh mà model đã nhìn; xê dịch thì không bấm, trả về cho model chọn lại.
+- Con trỏ chuột được đưa ra mép trước khi chụp, vì nó che mất chữ số.
+- Chỉ đọc mới làm cả loạt. Duyệt, từ chối, gửi vẫn từng mục, nhìn ảnh rồi mới bấm.
+
+### 6.5. Việc phải làm và hiện trạng
+
+Bước quyết định ra hai phần: `viec` (từng thao tác) và `ket_luan` (nội dung tệp nộp). Kết luận được ghi ra tệp nộp ngay, trước khi thao tác. Mục nào có kết luận mà không có việc nào thì phải xem lại.
+
+Bước thao tác báo xong thì code đối chiếu, không hỏi model "đã làm chưa":
+
+- **Bài web:** tải lại phần mềm, so với bản tải lúc đầu bài. Phiếu bị từ chối và thư báo từ chối là hai việc, phải thấy hai dấu vết. Đủ hết và tệp đúng kết luận thì nhận luôn; thiếu thì đưa đúng danh sách còn thiếu để làm nốt.
+- **Bài màn hình:** mỗi lần bấm nút ghi nhận, model khai mã mục và giá trị, thành một sổ thao tác. Trước khi kết thúc, code so sổ với mã trong tệp nộp.
 
 ## 7. Đơn vị suy luận
 
@@ -310,7 +329,8 @@ flowchart LR
 - **Bài tệp nhiều quy định, và bài web mà mục 7.2 không làm được, vẫn ghi sổ trước, tra sổ sau**, qua công cụ `tinh`: một script, cùng cách nghĩ như mục 7.2 nhưng do thực thi tự viết. Script ghi kết quả mà không có sổ thì bị trả lại, kèm nguyên văn các vế quy định; lượt viết lại giao cho `v-pro`. Bài ít quy định hoặc phải sửa phần mềm thì không bật.
 - **Hướng dẫn dùng công cụ theo loại tệp** (bảng tính, PDF, ảnh, nhiều tệp, web): code nhìn loại tệp của bài rồi chỉ nạp phần cần, không tốn lượt gọi model. Chỉ nói cách dùng công cụ, không nói cách giải bài.
 - `v-swift` hay mở mỗi tệp một lượt dù đã có nội dung, nên lần đầu nó mở một tệp thì kèm luôn mọi tệp chữ nhỏ.
-- Chưa tin lời báo "xong": code kiểm tệp trước, rồi model phải nhìn lại đúng nội dung cuối cùng của tệp. Sửa tệp thì phải nhìn lại.
+- Chưa tin lời báo "xong": code kiểm tệp, rồi so với phần mềm (mục 6.5). Chỗ nào code không so được thì model nhìn lại nội dung tệp một lần.
+- Nhiều thao tác cùng loại thì thử một mục, đúng rồi gửi các mục còn lại trong một lần chạy script.
 - Tối đa 18 lượt mỗi bước, bài web 30; mấy lượt cuối khóa công cụ đọc, lượt cuối chỉ để báo cáo.
 - Lỗi kỹ thuật thì tự sửa. Quy định hoặc dữ liệu mâu thuẫn thì báo `bat_thuong`, không tự quyết.
 
@@ -358,6 +378,8 @@ Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v
 | `lap_tinh.py` | công cụ `tinh`: ghi sổ rồi tra sổ |
 | `thu_nguon.py` | luồng ở mục 6.4 |
 | `quy_tac.py` | luồng ở mục 7.2 |
+| `../screen_doc.py` | đọc cả loạt màn hình, memory và sổ thao tác của bài màn hình |
+| `../cong_cu/doi_chieu.py`, `gui.py` | chạy trong container: so việc phải làm với hiện trạng; gửi biểu mẫu, một hay nhiều mục |
 | `../cong_cu/thu_web.py`, `tach_bang.py` | chạy trong container: tải phần mềm web; đổi bảng trong tệp thành tập |
 | `../cong_cu/ap_quy_tac.py`, `ap_bang_xet.py` | chạy trong container: áp quy tắc và kiểm sổ, kiểm bảng xét |
 | `../cong_cu/co_ban.py` | thư viện cho script của model trong container |
@@ -369,7 +391,7 @@ Dùng lại `llm.py` (thử lại, đổi model), `tools.py`, `documents.py`, `s
 1. **Memory**, phần dữ liệu của bài. *Đã có code, thử riêng trên tài liệu của 6 bài mẫu, đã nối.* Còn yếu ở bài có memory lớn: gói đôi khi thiếu.
 2. **Plan**, chỉ sinh plan và đọc tay. Sau đó tới **suy luận**. *Cả hai đã nối.*
 3. **Thực thi** cho bài tệp, rồi bài web. *Đã nối, chạy trọn cả hai loại với bộ chấm của BTC.*
-4. **Bài màn hình.** *Tạm chạy bằng luồng của `main`.*
+4. **Bài màn hình.** *Vòng gọi công cụ của `main`, thêm memory và sổ thao tác; chưa có plan.*
 5. **So với `main`**: 6 bài mẫu, mỗi bài 3 lượt, so điểm, độ ổn định, thời gian, token.
 
 Bài chỉ được nộp trong ngày 31/12/2026. Nếu tới tối 30/12 bản này chưa hơn `main` thì đội nộp bản `main`.
@@ -386,4 +408,5 @@ Bài chỉ được nộp trong ngày 31/12/2026. Nếu tới tối 30/12 bản 
 | `v-pro` chậm hoặc bị 429 | ít request; lỗi thì dùng `v-swift` bật suy luận |
 | Bài đơn giản bị chậm thêm | bài chỉ có tệp chỉ một bước |
 | Bài tệp nặng không xong trong 18 lượt của một bước | chưa đo; nếu gặp thì tăng số lượt, không chia bước |
-| Bài màn hình cần nhiều lượt | giới hạn riêng, làm sau cùng |
+| Bài màn hình cần nhiều lượt | đọc cả loạt trong một lần gọi (mục 6.4) |
+| Chép chữ từ ảnh sai số | chỉ dùng để đọc và xét; trước khi bấm vẫn nhìn ảnh thật |

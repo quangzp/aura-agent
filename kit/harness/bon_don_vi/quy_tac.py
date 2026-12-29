@@ -18,7 +18,7 @@ import openai
 
 from .. import verify
 from . import lap_tinh
-from .thu_nguon import DU_LIEU, chay
+from .thu_nguon import BANG_XET, DU_LIEU, chay
 
 if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from .plan import Buoc, Plan
 
 SCRIPT = "/tmp/quy_tac.py"
-BANG_XET = "/tmp/bang_xet.json"  # chỗ ghi quyết định khi bước không có tệp nào khác
 # Còn ít giờ hơn thế này thì không kịp viết và chạy.
 GIAY_TOI_THIEU = 60.0
 # `v-pro` hết hạn mức thì chờ chừng này rồi mới nhờ model khác; model nhỏ viết sổ sai nhiều hơn hẳn.
@@ -116,7 +115,7 @@ Chỉ dùng thư viện chuẩn, thêm được `from co_ban import doi_ngay, do
 Các tập trong `dl`: {tap}. Chứng từ (chỉ có chữ ở dưới, không nằm trong `dl`): {chung_tu}.
 
 {du_lieu}"""
-VIEC_SAU = """- Bước sau có người khác THAO TÁC trên phần mềm theo {tep}, họ không đọc lại quy định. Tệp này phải là {{"viec": [...], "ket_luan": {{...}}}}: `viec` là từng thao tác phải làm, theo thứ tự, mỗi thao tác đủ giá trị phải điền (mã, số tiền, lý do, người nhận, thư được trả lời, nguyên văn nội dung). Bấm từ chối, gửi thư báo từ chối cũng là việc phải làm; chỉ đối tượng mà đề bảo để nguyên thì không có trong `viec`. `ket_luan` là nội dung các tệp mà đề bắt nộp, nếu mọi thao tác đều thành công.
+VIEC_SAU = """- Bước sau có người khác THAO TÁC trên phần mềm theo {tep}, họ không đọc lại quy định. Tệp này phải là {{"viec": [...], "ket_luan": {{...}}}}: `viec` là từng thao tác phải làm, theo thứ tự, mỗi thao tác đủ giá trị phải điền (mã, số tiền, lý do, người nhận, thư được trả lời, nguyên văn nội dung). Bấm duyệt, từ chối, đóng, gửi thư báo đều là việc phải làm, mỗi việc một phần tử; chỉ đối tượng mà đề bảo để nguyên thì không có trong `viec`.{cac_loai} `ket_luan` là nội dung các tệp mà đề bắt nộp, nếu mọi thao tác đều thành công.
 """
 
 XEM_LAI = """Module vừa rồi:
@@ -169,7 +168,7 @@ async def them_bang(mem: Memory, environment: BaseEnvironment, deadline: float) 
         return {}
 
 
-def loi_nhac(mem: Memory, de: str, tep: list[str], kieu: str = "so", bang: dict[str, dict[str, Any]] | None = None, viec_sau: bool = False) -> tuple[str, list[str]]:
+def loi_nhac(mem: Memory, de: str, tep: list[str], kieu: str = "so", bang: dict[str, dict[str, Any]] | None = None, viec_sau: bool = False, viec_de: list[str] = ()) -> tuple[str, list[str]]:
     """(lời nhắc, các chứng từ mà module phải dùng hoặc khai là không liên quan)."""
     ma_de = next(iter(mem.nguon), None)
     con = [m for m in mem.muc.values() if not m.bi_thay_boi and m.nguon != ma_de]
@@ -189,7 +188,7 @@ def loi_nhac(mem: Memory, de: str, tep: list[str], kieu: str = "so", bang: dict[
         "|".join([ten := n.ten.rsplit("/", 1)[-1], *re.findall(r"(?<=[ ,])[\w-]*\d[\w-]*(?=,|$)", n.tom_tat), *re.findall(r"\d{4,}", ten)])
         for n in mem.nguon.values() if n.loai == "tệp kèm" and n.ten not in da_doi
     ]
-    return LOI_NHAC_XET.format(**chung, chung_tu=", ".join(x.split("|")[0] for x in chung_tu) or "không có", viec_sau=VIEC_SAU.format(tep=tep[0]) if viec_sau else ""), chung_tu
+    return LOI_NHAC_XET.format(**chung, chung_tu=", ".join(x.split("|")[0] for x in chung_tu) or "không có", viec_sau=VIEC_SAU.format(tep=tep[0], cac_loai=f" Các loại việc đề đòi: {'; '.join(viec_de)}." if viec_de else "") if viec_sau else ""), chung_tu
 
 
 def lay_script(chu: str, ham: tuple[str, ...] = HAM["so"]) -> str | None:
@@ -250,7 +249,7 @@ async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPoo
 
 async def lam(
     mem: Memory, buoc: Buoc, *, de: str, environment: BaseEnvironment, client: AsyncOpenAI, pool: ModelPool, model: list[str],
-    trajectory: TrajectoryLogger, deadline: float, dau_vao: dict[str, Any] | None = None, goc_gio: float | None = None, kieu: str = "so", viec_sau: bool = False,
+    trajectory: TrajectoryLogger, deadline: float, dau_vao: dict[str, Any] | None = None, goc_gio: float | None = None, kieu: str = "so", viec_sau: bool = False, viec_de: list[str] = (),
 ) -> str | None:
     """Kết quả của bước (đầu ra của code áp quy tắc) nếu mọi phép kiểm đều đạt, None nếu không làm được cách này.
 
@@ -260,7 +259,7 @@ async def lam(
         return None
     tep = [BANG_XET, *(p for p in buoc.tep if p.startswith("/app/output"))] if viec_sau or not buoc.tep else buoc.tep
     bang = await them_bang(mem, environment, deadline) if kieu == "xet" else {}
-    nhac, chung_tu = loi_nhac(mem, de, tep, kieu, bang, viec_sau)
+    nhac, chung_tu = loi_nhac(mem, de, tep, kieu, bang, viec_sau, viec_de)
     tin = [{"role": "user", "content": nhac}]
     truoc = ""
     duoc = None  # kết quả dùng được đang có; lần viết lại hỏng thì giữ nó
