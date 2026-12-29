@@ -33,6 +33,7 @@ KEEP_SCREEN_IMAGES = 2
 KEEP_FILE_IMAGES = 6
 # Mở đầu mọi đoạn thay thế khi rút gọn hội thoại; lệnh ghi có dấu này là model chép lại đoạn thay thế, không phải nội dung thật.
 RUT_GON = "[RUT_GON:"
+_TEP_CHU_RE = re.compile(r"(?i)\.(json|jsonl|csv|tsv|txt|md|py|xlsx|xlsm|docx|html?|xml|ya?ml|log|eml)$")
 _REREAD_RE = re.compile(r"đọc lại: ([^\]|]+)")
 # Để script của model dùng được co_ban.py và openpyxl; container không cài sẵn.
 _PYTHONPATH = "export PYTHONPATH=/tmp/cong_cu/thu_vien.zip:/tmp/cong_cu${PYTHONPATH:+:$PYTHONPATH}\n"
@@ -179,6 +180,8 @@ async def _run_shell(args: dict[str, Any], environment: BaseEnvironment, deadlin
     if not isinstance(command, str) or not command.strip():
         return "Error (shell): thiếu chuỗi `command` hợp lệ.", False
     raw_timeout = 60 if args.get("timeout_sec") is None else args.get("timeout_sec")
+    if isinstance(raw_timeout, str) and re.fullmatch(r"\s*\d+(\.\d+)?\s*", raw_timeout):
+        raw_timeout = float(raw_timeout)
     if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)) or raw_timeout <= 0:
         return "Error (shell): `timeout_sec` phải là số dương.", False
     requested = min(max(1, int(raw_timeout)), MAX_SHELL_TIMEOUT_SEC)
@@ -338,6 +341,14 @@ async def execute_tool(
         return f"Error ({name}): tham số phải là JSON object.", False
     name, args = _redirect(name, args)
     if err := _stub_error(name, args):
+        # Đưa luôn bản gốc: model gửi lại được ngay, khỏi mất một lượt đọc.
+        if m := _REREAD_RE.search(str(args.get("content") or args.get("command"))):
+            try:
+                goc, _ = await _run_shell({"command": f"cat {shlex.quote(m[1].strip())}", "timeout_sec": 10}, environment, deadline)
+                if goc.startswith("exit_code: 0"):
+                    err += f"\nBản gốc đang có trên đĩa (muốn sửa vài chỗ thì dùng python hoặc sed, khỏi gửi lại cả tệp):\n{goc}"
+            except Exception:
+                pass
         return err, False
     try:
         if name == "shell":
@@ -364,6 +375,10 @@ async def execute_tool(
                 return "Error (read_document): thiếu client hoặc trajectory.", False
             from .documents import read_document
 
+            path = args.get("path")
+            if isinstance(path, str) and _TEP_CHU_RE.search(path):
+                q = shlex.quote(path)
+                return await _run_shell({"command": f"python3 /tmp/cong_cu/doc.py {q} 2>/dev/null || cat {q}"}, environment, deadline)
             return await read_document(
                 args,
                 environment,

@@ -353,6 +353,20 @@ do_http() {
 }
 """.strip()
 
+# Gõ vào nút là bấm nút đó: lệch một số là gửi đi biểu mẫu còn trống. Ô nhập có nền trắng hoặc nhạt có màu, còn nút có nền xám hoặc màu đậm.
+_LA_NUT_FN = r"""
+khong_la_nut() {
+  local idx="$1" m
+  m=$(convert "$D/before.png" -crop "$2" +repage -depth 8 -colorspace sRGB -format '%c' histogram:info: 2>/dev/null | sort -rn | head -1 | grep -oE '#[0-9A-Fa-f]{6}' | head -1)
+  [ -n "$m" ] || return 0
+  if python3 -c 'import sys
+h=sys.argv[1]; r,g,b=(int(h[i:i+2],16) for i in (1,3,5)); lon,nho=max(r,g,b),min(r,g,b)
+sys.exit(0 if (lon-nho<=6 and lon<246) or (r*299+g*587+b*114)/1000<165 else 1)' "$m"; then
+    printf '__SCR__\t%s\tERR\t1\tCHƯA làm thao tác nào trong lần gọi này: chỗ định gõ là một nút hoặc ô bị khóa, không phải ô nhập. Xem lại số trên ảnh mới. Nếu chắc đó là ô nhập thì dùng x, y thay cho mark.\n' "$idx"; return 1
+  fi
+}
+""".strip()
+
 _MARK_SCRIPT = r"""
 cc() { convert "$1" -define connected-components:verbose=true -connected-components "$2" null: | awk 'NR>1{split($2,a,/[x+]/);print a[1],a[2],a[3],a[4],($NF ~ /255/)}'; }
 # Nhãn số đặt hẳn phía trên khung, và chữ số đứng một mình trong ô bảng không có khung riêng, để nhãn không che số liệu.
@@ -648,12 +662,14 @@ def _build_batch_script(actions: list[dict[str, Any]], *, http: bool = False) ->
         )
     fn = _HTTP_FN if http else _XDO_FN
     steps = "\n".join(f"  {_action_cmd(i, act, http=http)}" for i, act in enumerate(actions, 1))
+    kiem = "".join(f"  khong_la_nut {i} {w}x{h}+{x}+{y} || return 1\n" for i, act in enumerate(actions, 1) if http and act.get("hop") for x, y, w, h in [act["hop"]])
     return (
         f"{grab_hdr}\n"
         f"{_SHARED_BATCH}\n"
         f"{fn}\n"
+        f"{_LA_NUT_FN if kiem else ''}\n"
         f"{mark_script}\n"
-        f'run_actions() {{\n  shot 0 "$D/before.png" || return 1\n{steps}\n}}\n'
+        f'run_actions() {{\n  shot 0 "$D/before.png" || return 1\n{kiem}{steps}\n}}\n'
         "failed=0; run_actions || failed=1\n"
         'if [ "$failed" -eq 0 ] && [ -f "$D/before.png" ]; then mv -f "$D/before.png" "$D/latest.png"\n'
         'else grab "$D/latest.png" >/dev/null 2>&1 || mv -f "$D/before.png" "$D/latest.png" 2>/dev/null || true; fi\n'
@@ -969,6 +985,9 @@ async def _run_screen(
     if (timeout := _exec_timeout(BATCH_TIMEOUT_SEC, deadline)) is None:
         return "Error (screen): đã hết thời gian thực hiện.", False
     exec_actions = [] if refusal is not None else actions
+    for act in exec_actions if state.http else []:
+        if act["type"] == "type" and act["x"] is not None:
+            act["hop"] = next((b for n, b in state.boxes.items() if state.marks.get(n) == (act["x"], act["y"])), None)
     res = await environment.exec(f"bash -c {shlex.quote(_build_batch_script(exec_actions, http=state.http))}", timeout_sec=timeout)
     if not exec_actions:
         if res.return_code != 0:

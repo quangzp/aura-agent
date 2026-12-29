@@ -114,7 +114,8 @@ def test_chot():
 def test_chia_gio():
     _, nk = chay([])
     han = [x[4] for x in nk if x[0] == "làm"]
-    assert 415 < han[0] < 421 < 475 < han[1] < 481 < 540 < han[2] < 546
+    # Có bước thao tác web ở cuối thì các bước trước chừa cho nó 140 giây.
+    assert 340 < han[0] < 346 < 400 < han[1] < 406 < 540 < han[2] < 546
     # Trễ rồi thì bước hiện tại vẫn có một khoảng ngắn, và thôi xét plan.
     _, nk = chay([], tre=450)
     assert [round(x[4] / 10) for x in nk if x[0] == "làm"] in ([6, 6, 9], [6, 6, 10]) and not [x for x in nk if x[0] == "xét"]

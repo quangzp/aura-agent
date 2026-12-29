@@ -31,6 +31,8 @@ HAN_CHOT = 480.0
 HAN_BUOC_CUOI = 545.0
 # Các bước trước phải chừa cho mỗi bước sau chừng này giây.
 CHUA_MOI_BUOC = 60.0
+# Bước thao tác trên phần mềm phải viết script, gửi, rồi đối chiếu nên cần nhiều giờ hơn.
+CHUA_BUOC_THAO_TAC = 140.0
 TRAN_XET = 3
 TRAN_LAM = 2
 TRAN_SUA_CUOI = 1
@@ -101,10 +103,12 @@ class DieuPhoi:
         self.bao_cao.append(bc)
         return bc
 
-    async def lam_buoc(self, buoc: Buoc, con_sau: int) -> tuple[BaoCao, int]:
+    async def lam_buoc(self, buoc: Buoc, con_sau: int, sau: list[Buoc] | None = None) -> tuple[BaoCao, int]:
         """Làm một bước, hỏng thì phân tích rồi làm lại một lần. Trả về báo cáo cuối và số lần đã làm."""
         # Bước cuối được dùng hết giờ còn lại: thao tác dở dang thì hại hơn là không còn giờ kiểm.
         han = self.han(HAN_CHOT - CHUA_MOI_BUOC * (con_sau - 1) if con_sau else HAN_BUOC_CUOI)
+        if pl.co_phan_mem(self.mem) and any(b.loai == "ghi" for b in sau or []):
+            han = min(han, self.han(HAN_BUOC_CUOI - CHUA_BUOC_THAO_TAC - CHUA_MOI_BUOC * (con_sau - 1)))
         # Bước trước lố giờ thì bước này vẫn được một khoảng ngắn.
         han = min(max(han, time.monotonic() + CHUA_MOI_BUOC), self.han(HAN_CHUNG))
         if (bc := await self._quy_tac(buoc, han)) is not None:
@@ -127,7 +131,7 @@ class DieuPhoi:
         cho = list(self.plan.buoc)
         while cho and self.con_som(HAN_CHOT):
             buoc = cho.pop(0)
-            bc, lan = await self.lam_buoc(buoc, len(cho))
+            bc, lan = await self.lam_buoc(buoc, len(cho), cho)
             xong.append(buoc)
             if dat(bc, buoc):
                 for ma in buoc.nguon:

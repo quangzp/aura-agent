@@ -102,13 +102,19 @@ def chon_form(url, t, action, cho, ep):
     return ds[0]
 
 
+def thieu_o(t, cho):
+    """Không biểu mẫu POST nào có đủ các ô được nêu."""
+    ds = [{n for n, _, _ in f[2]} for f in t.form if f[0] == "POST"]
+    return bool(ds) and bool(cho) and not any(set(cho) <= o for o in ds)
+
+
 def dien_form(t, i, cho, ep):
     """Danh sách (tên, giá trị) gửi đi như khi bấm nút trên trình duyệt."""
     o = t.form[i][2]
     ten_co = list(dict.fromkeys(n for n, _, k in o if n and k != "bị khóa"))
     if not ep:
         if la := [n for n in cho if n not in ten_co]:
-            raise Chan(f"biểu mẫu không có ô {', '.join(la)}. Các ô có: {', '.join(ten_co)}")
+            raise Chan(f"biểu mẫu không có ô {', '.join(la)}. Các ô có: {', '.join(ten_co[:20])}" + (f"... còn {len(ten_co) - 20} ô; cuối cùng: {', '.join(ten_co[-3:])}. Bảng có thể chỉ hiện một phần: mở trang có lọc theo mã rồi gửi từ đó" if len(ten_co) > 23 else ""))
         for n, v, k in o:
             if n in cho and k in ("ẩn", "chỉ đọc") and cho[n] != [v]:
                 raise Chan(f"ô {k} {n} đang là {v!r}, không phải {cho[n][0]!r}: có thể bạn đang ở nhầm trang")
@@ -254,6 +260,15 @@ def mot(co, url, cap, cap_goc=None):
         if ma >= 400 or "html" not in loai:
             raise Chan(f"mở {url} được HTTP {ma} ({loai}), không phải trang có biểu mẫu. Đưa URL của trang chứa biểu mẫu, hoặc thêm --api nếu là địa chỉ API")
         t = trang.phan_tich(data)
+        truoc = dong_chu(t)
+        if not co["--tiep"] and not co["--ep"] and thieu_o(t, cho):
+            # Bảng nhiều trang: dòng cần sửa nằm ở trang khác thì tự sang đúng trang đó.
+            for u in trang.trang_khac(that, t):
+                ma2, that2, loai2, data2 = trang.tai(u)
+                if ma2 < 400 and "html" in loai2 and not thieu_o(t2 := trang.phan_tich(data2), cho):
+                    that, t = that2, t2
+                    print(f"Ô cần điền nằm ở trang {that}")
+                    break
         truoc = dong_chu(t)
         i = chon_form(that, t, co["--form"], cho, co["--ep"])
         gt = dien_form(t, i, cho, co["--ep"])

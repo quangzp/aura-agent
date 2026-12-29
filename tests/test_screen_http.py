@@ -155,6 +155,7 @@ def test_http_actions_json_keys_and_quoting() -> None:
     assert "settle_and_diff" not in script.split("post_http() {\n", 1)[1].split("\n}", 1)[0]
 
     lines = [ln.strip() for ln in script.split("run_actions() {\n", 1)[1].split("\n}", 1)[0].splitlines()[1:]]
+    assert lines.pop(0).startswith("khong_la_nut 4 ")  # gõ theo số thì phải chắc chỗ đó không phải nút
     assert len(lines) == 8
     sent = [[json.loads(a) for a in shlex.split(ln.split("; ", 1)[1].removesuffix(" || return 1"))[2:]] for ln in lines[:7]]
     assert [ln.split(";", 1)[0] for ln in lines[:7]] == ["CUR='13 65'", "CUR='38 72'", "CUR='64 43'", "CUR='120 210'", "CUR=''", "CUR=''", "CUR='1250 360'"]
