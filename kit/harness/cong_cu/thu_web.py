@@ -529,7 +529,8 @@ def mo_ta(tap):
                 s += f", {len(x['dong']) - len(gt)} mục trống ({'None' if gt and not isinstance(gt[0], str) else '\"\"'})"
             if (t, c) in khoa:
                 s += ", không trùng"
-            if len(khac) <= 12:
+            # Cột chữ gõ tay (ghi chú, trạng thái viết nhiều kiểu) thì phải thấy đủ mọi giá trị mới xếp nghĩa được.
+            if len(khac) <= 12 or len(khac) <= 40 and len(gt) > 1.3 * len(khac) and not any(re.search(r"\d", str(g)) or len(str(g)) > 60 for g in khac):
                 s += ": các giá trị " + "; ".join(str(g)[:60] for g in khac)
             else:
                 s += f": {len(khac)} giá trị"

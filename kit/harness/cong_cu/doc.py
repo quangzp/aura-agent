@@ -49,6 +49,28 @@ def chu_html(text):
     return re.sub(r"\s*\n\s*", "\n", "".join(p.out)).strip()
 
 
+def nghia_cot(ten, gia_tri):
+    """Mọi giá trị khác nhau của một cột chữ gõ tay (ghi chú, trạng thái) và chữ trong ngoặc, để người viết script xếp nghĩa từng giá trị.
+
+    Ghi chú lạ nằm lẫn giữa trăm dòng thì dễ bị sót, và dò vài từ khóa thì luôn hụt một cách viết.
+    """
+    dem, ngoac = {}, {}
+    for v in gia_tri:
+        if isinstance(v, str) and v.strip() and not v.startswith("="):
+            dem[v.strip()] = dem.get(v.strip(), 0) + 1
+            for x in re.findall(r"\([^()]*[^\W\d_]{2,}[^()]*\)", v):
+                ngoac[x] = ngoac.get(x, 0) + 1
+    ra = []
+    viet = lambda d: "; ".join(f"{k!r} ({n})" for k, n in sorted(d.items(), key=lambda x: -x[1]))
+    # Câu viết mỗi dòng một kiểu thì không lặp lại; tên người, tên hàng cũng không lặp nhưng ít chữ viết thường.
+    la_cau = sum(w[0].islower() for k in dem for w in k.split()) >= 2.5 * len(dem)
+    if 2 <= len(dem) <= 40 and (sum(dem.values()) > 1.3 * len(dem) or la_cau) and sum(bool(re.search(r"\d", k)) for k in dem) <= 0.2 * len(dem) and any(" " in k for k in dem):
+        ra.append(f"Cột {ten} có {len(dem)} giá trị chữ khác nhau: {viet(dem)}." + (" Quy định áp theo nghĩa của cột này thì lập dict xếp TỪNG giá trị trên vào một nhóm, đừng dò từ khóa." if len(dem) > 4 else ""))
+    elif 1 <= len(ngoac) <= 40:
+        ra.append(f"Cột {ten} có chữ trong ngoặc: {viet(ngoac)}. Đọc nghĩa từng câu rồi mới quyết dòng đó tính thế nào.")
+    return ra
+
+
 def chu_xlsx(path):
     import openpyxl
 
@@ -60,6 +82,10 @@ def chu_xlsx(path):
         an = "" if ws.sheet_state == "visible" else ", SHEET ẨN"
         gop = f", ô gộp: {', '.join(map(str, list(ws.merged_cells.ranges)[:8]))}" if ws.merged_cells.ranges else ""
         out.append(f"## Sheet {ws.title!r} ({ws.dimensions}{an}{gop})")
+        if ws.max_row > 8:
+            for cot in ws.iter_cols():
+                gt = [c.value for c in cot]
+                out += nghia_cot(f"{cot[0].column_letter} ({" ".join(str(gt[0]).split())[:40]})" if gt[0] else cot[0].column_letter, gt[1:])
         for row in ws.iter_rows():
             o = []
             for c in row:

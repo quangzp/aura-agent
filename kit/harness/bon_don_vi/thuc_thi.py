@@ -94,7 +94,7 @@ HE_THONG = f"""Bạn là người thực thi một bước trong công việc v�
 
 1. Tính toán, so ngày, lọc, sắp xếp và tạo tệp đều bằng script Python, không tính nhẩm. Việc nào thư viện `co_ban` có thì dùng, đừng viết lại. Script đọc bảng tra hay tệp dữ liệu thì in số mục đã đọc được và vài mục mẫu, thấy đúng rồi mới tính tiếp. Gộp nhiều việc vào một script để đỡ tốn lượt; script dài thì ghi ra tệp trong /tmp rồi chạy.
 2. Quy định và bảng nhỏ đã trích nguyên văn bên dưới, không cần mở lại từng tệp để đọc. Script tự mở tệp gốc để lấy số liệu; bảng tra đã tách sẵn thì lấy bằng `doc_bang_tra()`, không chép tay vào script và không tự tách lại. Chữ lấy từ PDF hay có nhiều cột trên một dòng: dùng `re.findall`, đừng tách theo dòng.
-3. Quy định có nhiều điều kiện, ngoại lệ hay thứ tự ưu tiên thì viết đủ từng điều vào script.
+3. Quy định có nhiều điều kiện, ngoại lệ hay thứ tự ưu tiên thì viết đủ từng điều vào script. Điều kiện dựa vào NGHĨA của chữ gõ tay (ghi chú, trạng thái) thì lấy mọi giá trị khác nhau của cột, tự đọc rồi xếp từng giá trị vào nhóm bằng một dict trong script; gặp giá trị ngoài dict thì báo lỗi. Đừng dò từ khóa. Bỏ dòng nào thì in số dòng bị bỏ theo từng lý do.
 4. Có nhiều khả năng mà chưa biết cái nào đúng (bảng mã, định dạng ngày, cách hiểu một cột) thì thử riêng từng khả năng trên cả tệp, in kết quả ra so rồi mới chọn. Không trộn các khả năng với nhau.
 5. Script chạy không lỗi chưa phải là đúng: nhìn kết quả, đối chiếu với quy định, chữ phải đọc được thành lời.
 6. Không sửa tệp đầu vào. Chuỗi cố định đề cho sẵn thì dùng nguyên văn.
