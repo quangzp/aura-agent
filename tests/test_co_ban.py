@@ -66,8 +66,12 @@ def test_tien():
 
 def test_lam_tron():
     assert [cb.lam_tron(x) for x in (0.5, 2.5, -2.5, 1.005, "2.4999", Fraction(5, 2))] == [1, 3, -3, 1, 2, 3]
-    assert cb.lam_tron(1234500, 1000) == 1235000 and cb.lam_tron(1234499, 1000) == 1234000
+    assert cb.lam_tron(1234500, 1000, "gan") == 1235000 and cb.lam_tron(1234499, 1000, kieu="gan") == 1234000
+    assert [cb.lam_tron(x, 1000, "len") for x in (1234001, 1234000, "0.1", -1500)] == [1235000, 1234000, 1000, -1000]
+    assert [cb.lam_tron(x, 1000, "xuong") for x in (1234999, 1234000, -1500)] == [1234000, 1234000, -2000]
+    assert cb.lam_tron(2.1, kieu="len") == 3 and cb.lam_tron(Fraction(29, 10), kieu="xuong") == 2
     loi(cb.lam_tron, 5, 0)
+    assert "xuong" in loi(cb.lam_tron, 1234100, 1000) and "xuong" in loi(cb.lam_tron, 5, 1, "up")
 
 
 def test_ghi(d):

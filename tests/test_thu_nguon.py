@@ -63,6 +63,16 @@ assert "DH-3" in chu and "SP-3" in chu and "DH-4" not in chu, chu[:300]
 assert tw.phang({"id": 1, "khach": {"ten": "A"}, "mon": [{"sku": "B"}]}) == ({"id": 1, "khach.ten": "A"}, {"mon": [{"sku": "B"}]})
 assert tw.deu_cot([{"a": 1}, {"b": 2}])[0].keys() == {"a", "b"}
 
+# Danh sách cắt cụt cột chữ: nối lại từ trang chi tiết, và chỉ khi thật sự bị cắt.
+CAU = "Shop ơi, mình là Ngọc. Đơn DH-5 đã có mã giảm rồi, nhờ shop áp thêm giúp mình mã QUATANG80K nhé."
+r = {"a": CAU[:70], "b": "Công ty Minh Long", "c": CAU[:20] + "…", "d": CAU, "e": None}
+tw.noi_cho_cut(r, ["[MO]", CAU, "Cảm ơn shop.", "Công ty Minh Long (KH-1)"], {"a": 70, "b": 30, "c": 21, "d": len(CAU), "e": 0})
+het = "\n".join([CAU, "Cảm ơn shop.", "Công ty Minh Long (KH-1)"])
+assert r == {"a": het, "b": "Công ty Minh Long", "c": het, "d": CAU, "e": None}, r
+r = {"a": CAU[:70]}
+tw.noi_cho_cut(r, [CAU], {"a": 90})  # cột còn giá trị dài hơn: không phải bị cắt
+assert r["a"] == CAU[:70]
+
 # Bảng CSV thành tập.
 with tempfile.TemporaryDirectory() as d:
     p = Path(d) / "so_no.csv"

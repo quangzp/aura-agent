@@ -66,7 +66,7 @@ def tra_so(so):
 
 `tra_so(so)`: chỉ được dùng `so`. Mỗi kết quả chỉ lọc `so` theo cột rồi cộng, đếm hoặc xếp. Ghi chú mã vế áp cho riêng kết quả đó; quy định của loại kết quả này không áp cho loại khác. In số dòng sổ đã dùng cho từng kết quả. Trả về nội dung từng tệp kết quả: đối tượng JSON với tệp .json, list dict với .csv và .xlsx.
 
-Chỉ dùng thư viện chuẩn, thêm được `from co_ban import lam_tron` (lam_tron(x, don_vi=1), nửa thì lên). Cột có ghi "mục trống" thì phải xử lý chỗ trống. Ghi chú trong code ngắn, không viết lời suy nghĩ. Chỉ trả về một khối ```python.
+Chỉ dùng thư viện chuẩn, thêm được `from co_ban import lam_tron` (lam_tron(x, don_vi, kieu="gan" | "len" | "xuong") ra int: gần nhất, nửa thì lên | làm tròn lên | làm tròn xuống; chọn đúng kiểu quy định viết, chỉ được bỏ kieu khi làm tròn gần nhất tới 1 đồng). Cột có ghi "mục trống" thì phải xử lý chỗ trống. Ghi chú trong code ngắn, không viết lời suy nghĩ. Chỉ trả về một khối ```python.
 
 ## Đề bài
 {de}
@@ -98,12 +98,12 @@ Trước hết xác định ĐỐI TƯỢNG: thứ nhỏ nhất mà quy định 
 `lap_bang(dl)`: `dl` là dict {{tên tập: list dict}} đúng như phần Dữ liệu.
 - Tạo dòng cho MỌI đối tượng ứng viên, kể cả đối tượng sẽ bị loại; không lọc bớt trước khi xét.
 - Mỗi vế quy định thành một cột, ghi chú mã vế (#Q03) ngay cạnh. Cột ghi giá trị thật dùng để xét (ngày, số tiền, trạng thái, số ngày đã qua) rồi mới tới đúng/sai. Xét đủ mọi vế cho mọi dòng, đừng dừng ở vế đầu tiên bị vướng.
-- Một điều kiện dựa vào nhiều nguồn (bảng, thư, tệp kèm, thông báo) thì gộp đủ các nguồn đó. Dòng bị hủy, hết hiệu lực, gửi từ người không đúng thì bỏ theo quy định.
+- Một điều kiện dựa vào nhiều nguồn (bảng, thư, tệp kèm, thông báo) thì gộp đủ các nguồn đó. Dòng bị hủy, hết hiệu lực, gửi từ người không đúng thì bỏ theo quy định. Một sự việc ghi ở hai nguồn (cùng mã đơn, cùng phiếu) chỉ được đếm, cộng một lần.
 - Giá trị nào có trong `dl` thì tra từ `dl` theo mã, không chép tay. Thứ nằm trong lời văn (thân thư, nội dung yêu cầu, ghi chú) hoặc chứng từ thì BẠN đọc hiểu rồi ghi sẵn vào DOC, đủ mọi mục phải xét; đừng viết code hay regex tách chữ, vì câu chữ mỗi nơi một kiểu. Tiền, ngày, đếm đều do code tính.
 
 `quyet(bang)`: chỉ thấy `bang` và DOC, không thấy `dl` hay biến của `lap_bang`; nên bảng phải có sẵn mọi cột cần để ghi kết quả (tên, địa chỉ nhận, mã thư được trả lời...). Áp thứ tự ưu tiên, giới hạn chung giữa các dòng, cách chọn khi có nhiều phương án (thử đủ mọi phương án bằng code), mã lý do. Trả về nội dung từng tệp: JSON với tệp .json, list dict với .csv và .xlsx.
 {viec_sau}
-Chỉ dùng thư viện chuẩn, thêm được `from co_ban import doi_ngay, doi_tien, lam_tron` (doi_ngay("05/03/2026") ra date, hiểu cả 2026-03-05; doi_tien("1.250.000 đ") ra int; lam_tron(x, don_vi=1), nửa thì lên). Ô trống có thể là "" hoặc None. Code gọn, dưới 150 dòng, ghi chú ngắn, không viết lời suy nghĩ, không in gì. Chỉ trả về một khối ```python.
+Chỉ dùng thư viện chuẩn, thêm được `from co_ban import doi_ngay, doi_tien, lam_tron` (doi_ngay("05/03/2026") ra date, hiểu cả 2026-03-05; doi_tien("1.250.000 đ") ra int; lam_tron(x, don_vi, kieu="gan" | "len" | "xuong") ra int: gần nhất, nửa thì lên | làm tròn lên | làm tròn xuống; chọn đúng kiểu quy định viết, chỉ được bỏ kieu khi làm tròn gần nhất tới 1 đồng). Ô trống có thể là "" hoặc None. Code gọn, dưới 150 dòng, ghi chú ngắn, không viết lời suy nghĩ, không in gì. Chỉ trả về một khối ```python.
 
 ## Đề bài
 {de}
@@ -130,6 +130,7 @@ Nhưng còn các chỗ sau, là nguồn chưa được dùng tới, việc còn 
 {chua}
 
 Trước khối code, với MỖI chỗ ở trên viết đúng một dòng: chỗ đó | chép nguyên văn cả câu quy định liên quan, kể cả phần nói câu ấy áp cho cái gì | áp cho mọi kết quả hay chỉ kết quả nào | giữ hay sửa. Rồi làm theo:
+- Nguồn chưa dùng: xem nó có dữ kiện nào mà các nguồn đã dùng chưa có. Chỉ ghi lại cùng những sự việc đó (cùng mã, khác tên cột) thì giữ, khai vào KHONG_DUNG, đừng cộng thêm. Có mục mới thì gộp theo mã, không cộng thẳng.
 - Cột trống ở mọi dòng: tìm chỗ tra sai mà sửa.
 - Việc thiếu thông tin thì sửa cho đủ.
 - Nhóm mục bị loại: tìm vế quy định loại nó, đọc xem vế đó nói cho MỌI kết quả hay chỉ cho một loại kết quả. Chỉ một loại thì vẫn ghi vào sổ, thêm cột, và chỉ lọc ở đúng kết quả đó.

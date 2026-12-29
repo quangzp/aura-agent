@@ -233,11 +233,20 @@ def doi_tien(x):
     raise ValueError(f"không phải số tiền nguyên: {x!r}")
 
 
-def lam_tron(x, don_vi=1):
-    """Làm tròn tới bội số của `don_vi`, đúng một nửa thì ra xa 0 (khác round() của Python). Trả về int."""
+def lam_tron(x, don_vi=1, kieu=None):
+    """Làm tròn tới bội số của `don_vi`, trả về int. `kieu`: "gan" (đúng một nửa thì ra xa 0, khác round() của Python), "len", "xuong".
+
+    don_vi > 1 mà không nêu kiểu thì ValueError: "làm tròn lên bội số 1.000" từng bị tính thành làm tròn gần nhất.
+    """
     if not isinstance(don_vi, int) or don_vi < 1:
         raise ValueError("don_vi phải là số nguyên dương")
+    if kieu is None and don_vi == 1:
+        kieu = "gan"
+    if kieu not in ("gan", "len", "xuong"):
+        raise ValueError('lam_tron cần kieu="gan", "len" hoặc "xuong", đúng như quy định viết')
     q = (x if isinstance(x, Fraction) else Fraction(str(x))) / don_vi
+    if kieu != "gan":
+        return (q.numerator // q.denominator if kieu == "xuong" else -(-q.numerator // q.denominator)) * don_vi
     n = (2 * abs(q.numerator) + q.denominator) // (2 * q.denominator)
     return (n if q >= 0 else -n) * don_vi
 

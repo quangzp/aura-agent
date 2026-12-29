@@ -197,6 +197,25 @@ def thu(url_dau, het):
     return tap, thieu, [v for v in dict.fromkeys(v.split("#")[0] for _, t in trang for _, v in t["link"]) if la_tep(v) and v not in co]
 
 
+def noi_cho_cut(r, chu, dai):
+    """Danh sách hay cắt cụt cột chữ dài. Trang chi tiết có đoạn bắt đầu y như vậy mà dài hơn thì lấy cả đoạn.
+
+    `dai`: độ dài lớn nhất của mỗi cột. Chỉ coi là bị cắt khi có dấu "…" hoặc giá trị dài kịch cột, kẻo tên công ty bị nối nhầm.
+    """
+    for c, v in r.items():
+        if not isinstance(v, str) or len(v) < 10:
+            continue
+        goc = re.sub(r"\s*(?:…|\.\.\.)$", "", v)
+        if goc == v and (len(v) < 60 or len(v) < dai[c] - 2):
+            continue
+        dau = " ".join(goc.split())
+        for i in range(len(chu)):
+            doan = [" ".join(" ".join(chu[i:k]).split()) for k in range(i + 1, len(chu) + 1)]
+            if doan[-1].startswith(dau) and dau not in doan:  # hết đúng ở cuối dòng thì là đủ, không phải bị cắt
+                r[c] = "\n".join(chu[i:])
+                break
+
+
 def ghep_chi_tiet(tap, d, ct):
     """Thêm chữ của trang chi tiết vào dòng cha, và gom bảng cùng tiêu đề của mọi trang thành một tập có cột mã cha."""
     ma = [chu for chu, _ in ct]
@@ -236,7 +255,9 @@ def ghep_chi_tiet(tap, d, ct):
         cac = {r[cot]: r for r in tap[cha]["dong"]}
         lap = lambda k: all(k in c and (m in c[k] and len(c[k]) < len(m) + 15 or c[k] in cac.get(m, {}).values()) for m, c in theo_ma.items())
         them = [k for k in nhan if k not in tap[cha]["dong"][0] and not lap(k)]
+        dai = {c: max(len(str(r.get(c) or "")) for r in tap[cha]["dong"]) for c in tap[cha]["dong"][0]}
         for r in tap[cha]["dong"]:
+            noi_cho_cut(r, [x for x in theo_ma.get(r[cot], {}).get(NOI_DUNG, "").split("\n") if x], dai)
             r.update({k: theo_ma.get(r[cot], {}).get(k, "") for k in them})
     elif nhan:
         tap[f"{goc}_trang"] = {"dong": [{cot: m, **{k: c.get(k, "") for k in nhan}} for m, c in theo_ma.items()], "tu": d, "chu": []}
