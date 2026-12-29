@@ -244,14 +244,14 @@ Thiếu thì thực thi tự tra bằng `nho_xem(mã)`, `nho_tim(từ khóa)`. �
 **Bài web: code thu đủ nguồn ngay từ đầu, không trông vào model nhớ mở từng thư, từng tệp kèm.** Bỏ sót một tệp kèm là quyết định sai mà không ai biết.
 
 - Tải mọi trang của mọi danh sách và mọi trang chi tiết, chỉ bằng GET, tránh trang thoát, xóa, duyệt. Trang dựng bằng JavaScript thì đọc qua API mà chính trang đó gọi.
-- Giữ cả chữ tự do trên trang (thân thư, nội dung yêu cầu) và tệp kèm. Bản scan, ảnh thì chép chữ, có đánh dấu là chữ chép.
+- Giữ cả chữ tự do trên trang (thân thư, nội dung yêu cầu) và tệp kèm. Bản scan, ảnh thì chép chữ, nhiều tệp chung một request, có đánh dấu là chữ chép.
 - Gom thành các tập phẳng. Cả cột cùng một dạng thì mới đổi ra số hoặc ngày. Tập chỉ lặp lại tập khác thì bỏ, kẻo cộng hai lần.
 - Memory giữ mô tả từng tập (cột, kiểu, chỗ trống, cột nào tra sang tập nào), từng tệp kèm và của mục nào. Tập nhỏ thì đưa nguyên. Tập lớn thì đưa riêng các mục dính tới mã mà đề và chứng từ nhắc tới, lần theo vài bước.
 - Phần nào chưa tải được thì ghi rõ là thiếu, và không dùng cách làm ở mục 7.2.
 
 Đã tải đủ thì plan bỏ bước `doc`.
 
-**Bài màn hình: ảnh cũng đổi thành chữ trong memory.** Model chỉ ra các ô cần mở, code mở lần lượt, cuộn hết trang, chụp từng đoạn rồi gửi cả loạt ảnh trong một request để chép chữ. Chữ nằm trong lời hệ thống tới cuối bài.
+**Bài màn hình: ảnh cũng đổi thành chữ trong memory.** Model chỉ ra các ô cần mở, code mở lần lượt, cuộn hết trang, chụp từng đoạn rồi gửi cả loạt ảnh trong một request để chép chữ. Trang đầu tiên, và trang nào model bắt đầu cuộn để đọc, thì code tự đọc trọn luôn. Chữ nằm trong lời hệ thống tới cuối bài.
 
 - Trước khi bấm ô kế tiếp, code so chỗ sắp bấm với ảnh mà model đã nhìn; xê dịch thì không bấm, trả về cho model chọn lại.
 - Con trỏ chuột được đưa ra mép trước khi chụp, vì nó che mất chữ số.
