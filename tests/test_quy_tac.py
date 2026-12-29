@@ -198,11 +198,35 @@ chua.nguon["N3"].trang_thai = "CHƯA ĐỌC"
 assert q.kieu(chua, Plan([B]), B) is None
 assert q.lay_script("```python\nx = 1\n```", ()) == "x = 1\n" and q.lay_script("x = 1", ()) is None
 
+
+class MayTep:
+    def __init__(self):
+        self.co = set()
+
+    async def upload_file(self, a, b):
+        self.co.add(b)
+
+    async def exec(self, lenh, timeout_sec=0):
+        return NS(return_code=0, stdout=json.dumps({"chu": "bảng", "khung": []}) if "--khung" in lenh else "", stderr="")
+
+
+# Script viết ra có `from co_ban import *`, nên thư viện phải được chép vào container trước đó.
+may = MayTep()
+nhac = asyncio.run(q.nhac_tep(nho("bảng"), "đề", [RA], may, time.monotonic() + 60))
+assert "/tmp/cong_cu/co_ban.py" in may.co and "co_ban" in nhac
+
 import doc
 k = []
 doc.nghia_cot("D (Ghi chú)", ["Tạm tính", "Đã chốt", "Bổ sung sót", "Giảm trừ", "Số tạm"] * 2, k)
 doc.nghia_cot("E", ["Đủ", "Chưa có"] * 5, k)
 assert len(k) == 1 and k[0].count(": '',") == 5 and k[0].startswith("NGHIA_1 = {")
+gc = ["Hủy phiếu chi số PC0108 - khách trả lại", "Chứng từ PC0107 bị huỷ", "Đã duyệt", "Chi hộ đối tác, sẽ thu lại", "Không phải chi hộ"]
+doc.nghia_cot("G", gc * 2, m2 := [])
+doc.nghia_cot("B", ["PC 0101", "PC 0102", "pc 0103", "PC-0104", "PC 0105"] * 2, m2)
+assert len(m2) == 1 and "PC0108" in m2[0]  # câu có nhắc mã vẫn phải xếp nghĩa, cột mã thì không
+with tempfile.TemporaryDirectory() as d:
+    Path(d, "a.csv").write_text("so;ghi chú\n" + "".join(f"{i};{g}\n" for i, g in enumerate(gc * 2)), encoding="utf-8")
+    assert doc.chu_csv(f"{d}/a.csv", m3 := []).count("\n") >= 10 and len(m3) == 1
 assert "doi_thang" in doc.nghia_cot("C", ["T03/2026", "4/2026"], k)[0] and len(k) == 1
 
 

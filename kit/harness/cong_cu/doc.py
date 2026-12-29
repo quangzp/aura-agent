@@ -67,7 +67,9 @@ def nghia_cot(ten, gia_tri, khung=None):
     viet = lambda d: "; ".join(f"{k!r} ({n})" for k, n in sorted(d.items(), key=lambda x: -x[1]))
     # Câu viết mỗi dòng một kiểu thì không lặp lại; tên người, tên hàng cũng không lặp nhưng ít chữ viết thường.
     la_cau = sum(w[0].islower() for k in dem for w in k.split()) >= 2.5 * len(dem)
-    lap = 2 <= len(dem) <= 40 and (sum(dem.values()) > 1.3 * len(dem) or la_cau) and sum(bool(re.search(r"\d", k)) for k in dem) <= 0.2 * len(dem) and any(" " in k for k in dem)
+    # Mã, số tiền, ngày thì bỏ; câu có nhắc một mã ("Hủy phiếu chi số PC0108") vẫn là câu.
+    la_ma = lambda k: re.search(r"\d", k) and sum(w.isalpha() and w.islower() for w in k.split()) < 2
+    lap = 2 <= len(dem) <= 40 and (sum(dem.values()) > 1.3 * len(dem) or la_cau) and sum(bool(la_ma(k)) for k in dem) <= 0.2 * len(dem) and any(" " in k for k in dem)
     if khung is not None:
         if lap and len(dem) > 4 or not lap and 1 <= len(ngoac) <= 40:
             d = dem if lap else ngoac
@@ -175,13 +177,25 @@ def doc(path):
     return chu_html(text) if low.endswith((".html", ".htm")) else text
 
 
+def chu_csv(path, khung):
+    import csv
+
+    chu = doc(path)
+    dong = [d for d in csv.reader(chu.splitlines(), delimiter=max(",;\t|", key=chu.split("\n", 1)[0].count)) if d]
+    ra = []
+    if len(dong) > 8:
+        for i, ten in enumerate(dong[0]):
+            ra += nghia_cot(ten, [d[i] for d in dong[1:] if i < len(d)], khung)
+    return "\n".join([*ra, chu])
+
+
 def in_khung(tep):
     """Chữ đủ của các bảng và các dict nghĩa để trống, dạng JSON, cho lời nhắc viết script trong một lượt."""
     import json
 
     khung, chu = [], []
     for p in tep:
-        chu.append(f"=== {p}\n{chu_xlsx(p, khung) if p.lower().endswith(('.xlsx', '.xlsm')) else doc(p)}")
+        chu.append(f"=== {p}\n{chu_xlsx(p, khung) if p.lower().endswith(('.xlsx', '.xlsm')) else chu_csv(p, khung) if p.lower().endswith(('.csv', '.tsv')) else doc(p)}")
     print(json.dumps({"chu": "\n\n".join(chu), "khung": khung}, ensure_ascii=False))
 
 

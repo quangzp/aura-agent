@@ -208,8 +208,9 @@ def la_bai_tep(mem: Memory, plan: Plan, buoc: Buoc) -> bool:
 
 async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnvironment, deadline: float) -> str | None:
     """Lời nhắc viết trọn script cho bài chỉ có tệp; None nếu dữ liệu quá dài để đưa hết."""
-    from .thuc_thi import THU_VIEN
+    from .thuc_thi import _nap_thu_vien
 
+    thu_vien = await _nap_thu_vien(environment, deadline)  # chưa bước nào trước đó đưa co_ban.py vào container
     ma_de = next(iter(mem.nguon), None)
     bang = [n.ten for n in mem.nguon.values() if n.loai == "bảng"]
     try:
@@ -221,7 +222,7 @@ async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnviro
     ma_bang = {n.ma for n in mem.nguon.values() if n.loai == "bảng"}
     quy_dinh = "\n\n".join(m.day_du() for m in mem.muc.values() if not m.bi_thay_boi and m.nguon != ma_de and m.nguon not in ma_bang)
     return LOI_NHAC_TEP.format(
-        tep=", ".join(tep), de=de.strip(), quy_dinh=quy_dinh or "Nằm cả trong đề bài.", thu_vien=THU_VIEN, du_lieu=ra["chu"], khung=KHUNG.format(khung="\n".join(ra["khung"])) if ra["khung"] else "",
+        tep=", ".join(tep), de=de.strip(), quy_dinh=quy_dinh or "Nằm cả trong đề bài.", thu_vien=thu_vien, du_lieu=ra["chu"], khung=KHUNG.format(khung="\n".join(ra["khung"])) if ra["khung"] else "",
     )
 
 
