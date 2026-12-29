@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import json
 import os
 import tempfile
@@ -44,8 +45,9 @@ STUCK_TEMPERATURE = 0.3
 STRONG_STEPS = 3
 # Trần token thật (vào + ra) mỗi bài, vì hạn mức cả đội có hạn. Chạm mốc đầu thì nhắc chốt như khi gần hết giờ,
 # chạm mốc sau thì thôi gọi model.
-TOKEN_WRAP_UP = int(os.environ.get("HARNESS_TOKEN_WRAP_UP") or 900_000)
-TOKEN_STOP = int(os.environ.get("HARNESS_TOKEN_STOP") or 1_300_000)
+# Mặc định không giới hạn token mỗi bài (lượt thử 29/12: bỏ trần thì 3/3 bài có đáp án đúng, b5 1/3); chỉ dừng theo giờ và số bước.
+TOKEN_WRAP_UP = int(os.environ.get("HARNESS_TOKEN_WRAP_UP") or 0) or math.inf
+TOKEN_STOP = int(os.environ.get("HARNESS_TOKEN_STOP") or 0) or math.inf
 COMPACT_PROMPT_TOKENS = 24000
 # v-flash nhận tới 128K token và hạn mức mỗi phút cao nhất, nên giữ được hội thoại dài hơn.
 LONG_COMPACT_PROMPT_TOKENS = 48000

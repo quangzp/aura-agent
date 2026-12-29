@@ -105,7 +105,7 @@ def pick_skills(instruction: str, files: list[str], *, screen: bool) -> list[str
     return names + [f"pb_{n}" for n in pbs]
 
 
-async def prepare(environment: BaseEnvironment, instruction: str, deadline: float, *, screen: bool) -> str:
+async def prepare(environment: BaseEnvironment, instruction: str, deadline: float, *, screen: bool, files_out: list[str] | None = None) -> str:
     """Trả về phần kỹ năng nối vào lời nhắc hệ thống; lỗi ở bước chuẩn bị không làm hỏng bài."""
     timeout = max(1, min(_SETUP_TIMEOUT_SEC, int(deadline - time.monotonic())))
     files: list[str] = []
@@ -114,6 +114,8 @@ async def prepare(environment: BaseEnvironment, instruction: str, deadline: floa
             f"bash -c {shlex.quote(f'mkdir -p {TOOLS_DIR}; find /app -type f -not -path /app/output/\\* 2>/dev/null | head -2000')}", timeout_sec=timeout
         )
         files = [line for line in (res.stdout or "").splitlines() if line.startswith("/app/")]
+        if files_out is not None:
+            files_out.extend(files)
     except Exception:
         pass  # không liệt kê được thì vẫn chọn kỹ năng theo lời đề
     names = pick_skills(instruction, files, screen=screen)
