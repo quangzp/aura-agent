@@ -1,7 +1,7 @@
 ## Phần mềm web
 - Xem trang bằng `python3 /tmp/cong_cu/trang.py URL [URL...]`: tự gửi cookie trong `/app/.session`, in chữ, bảng, liên kết và các ô của biểu mẫu. Xem nhiều trang thì đưa mọi URL vào một lần gọi. Đặt URL trong nháy đơn vì có dấu `&`.
 - Trang dựng bằng JavaScript thì `trang.py` in ra các địa chỉ API lấy từ mã của trang, kèm trường phải gửi: gọi đúng các địa chỉ đó, đừng đoán địa chỉ khác. Kết quả JSON có `total` hoặc `next...` nghĩa là còn trang sau, phải lấy đủ. Trường nào ghi "chưa rõ" thì `grep` trong tệp mã đã lưu.
-- Bảng có nhiều trang: thêm `--het` để lấy đủ và lưu ra tệp TSV, rồi lọc, đếm, cộng bằng script trên tệp đó. Không kết luận từ trang đầu. API JSON có `total`, `nextOffset` hay `page` cũng là nhiều trang: dùng `--het` rồi kiểm số mục bằng `total`.
+- Bảng có nhiều trang: thêm `--het` để lấy đủ và lưu ra tệp TSV, rồi lọc, đếm, cộng bằng script trên tệp đó. Không kết luận từ trang đầu. API JSON có trường tổng số mục hoặc trường trỏ tới trang sau cũng là nhiều trang: dùng `--het` rồi so số mục đã lấy với tổng.
 - Trang dài chỉ in phần đầu, đủ chữ nằm ở tệp ghi trong kết quả: tìm mã cần xem trong tệp đó bằng `grep`. Số liệu nào chưa nhìn thấy thì phải tra, không điền theo trí nhớ.
 - Mở trang chi tiết của từng mục phải xử lý, kể cả ảnh và tệp đính kèm.
 - Gửi bằng `python3 /tmp/cong_cu/gui.py`, không tự viết `curl`: script tự gửi cookie, ô ẩn và đúng kiểu dữ liệu, mỗi lần một mục.

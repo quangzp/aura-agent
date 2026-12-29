@@ -18,6 +18,7 @@ from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_comp
 from .prompts import FALLBACK_MARK, FALLBACK_NOTE, INTERIM_OUTPUT, MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
 from .screen import ScreenState, screen_tool
 from . import review
+from .coverage import MIN_LEFT_SEC as COVERAGE_MIN_LEFT_SEC, Coverage, input_files
 from .skills import prepare, strip_block
 from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool, is_progress
 from .trajectory import TrajectoryLogger
@@ -164,11 +165,17 @@ async def run_loop(
     prev_step: tuple[list[tuple[str, str]], list[Any], list[dict[str, Any]]] | None = None
 
     completed = False
+    coverage: Coverage | None = None
     try:
+        app_files: list[str] = []
         input_snapshot, skills = await asyncio.gather(
             snapshot(environment, instruction, deadline),
-            prepare(environment, instruction, deadline, screen=has_screen),
+            prepare(environment, instruction, deadline, screen=has_screen, files_out=app_files),
         )
+        # Bài nhiều tệp (không có màn hình): ghi lại tệp nào đã mở để trước finish nhắc một lần tệp chưa mở.
+        coverage = Coverage(input_files(app_files))
+        if has_screen or not coverage.active:
+            coverage = None
         base_system += skills
         messages[0]["content"] = base_system
         review_on = review.applies(base_system, strong_model)
@@ -300,6 +307,8 @@ async def run_loop(
                     output, done = review.GATE_MSG, False
                 else:
                     prev_notes = list(notes)
+                    if coverage is not None:
+                        coverage.record(name, raw_args)
                     output, done = await execute_tool(
                         name,
                         raw_args,
@@ -357,6 +366,16 @@ async def run_loop(
                             verify_blocks += 1
                             output = format_problems(problems)
                             done = False
+                        elif (
+                            coverage is not None
+                            and not coverage.checked
+                            and deadline - time.monotonic() >= COVERAGE_MIN_LEFT_SEC
+                            and (unread := coverage.unseen())
+                        ):
+                            coverage.checked = True
+                            trajectory.coverage = {"files": len(coverage.files), "unseen_at_finish": len(unread), "sec": round(time.monotonic() - started, 1)}
+                            output = coverage.message(unread)
+                            done = False
                         elif screen_state is not None and not screen_state.finish_checked:
                             screen_state.finish_checked = True
                             output = SCREEN_FINISH_CHECK
@@ -405,6 +424,8 @@ async def run_loop(
                 break
         completed = True
     finally:
+        if coverage is not None:
+            trajectory.coverage = {**(trajectory.coverage or {}), "files": len(coverage.files), "unseen_end": len(coverage.unseen())}
         context.n_input_tokens = trajectory.total_input_tokens
         context.n_output_tokens = trajectory.total_output_tokens
         try:

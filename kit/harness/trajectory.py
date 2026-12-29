@@ -63,6 +63,7 @@ class TrajectoryLogger:
         self.total_output_tokens = 0
         self.stop_reason: str | None = None
         self.gateway_log: list[dict[str, Any]] = []
+        self.coverage: dict[str, Any] | None = None
 
     def _save(self, *, retry_sec: float = 1.0, raise_on_busy: bool = False) -> None:
         _write_atomic(
@@ -74,6 +75,7 @@ class TrajectoryLogger:
                 "total_output_tokens": self.total_output_tokens,
                 **({"stop_reason": self.stop_reason} if self.stop_reason else {}),
                 **({"gateway": self.gateway_log} if self.gateway_log else {}),
+                **({"coverage": self.coverage} if self.coverage else {}),
                 "steps": self.steps,
             },
             retry_sec=retry_sec,

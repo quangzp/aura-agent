@@ -56,6 +56,9 @@ def doc_tham_so(argv):
 
 def doc_cap(chu, co):
     ten, gt = chu.split("=", 1)
+    # "TEN='giá trị'" đặt trong nháy kép: shell giữ nguyên nháy đơn, nên bỏ một cặp nháy bao ngoài.
+    if not ten.endswith(":") and len(gt) >= 2 and gt[0] == gt[-1] and gt[0] in "'\"":
+        gt = gt[1:-1]
     if ten.endswith(":"):
         if not co["--api"]:
             raise Chan(f"{ten}= chỉ dùng với --api; biểu mẫu thì viết 'tên=giá trị'")

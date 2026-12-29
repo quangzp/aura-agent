@@ -69,10 +69,29 @@ class VnptAgent(BaseAgent):
                 )
         except Exception as exc:
             # Bài được chấm theo những gì đã làm trong môi trường, còn harness dừng vì lỗi thì nhận 0 điểm.
-            if not trajectory.steps:
+            if not trajectory.steps or _gateway_ruined(exc, trajectory):
+                # track2 tự chạy lại lượt (tối đa 2 lần) khi lỗi gateway nổi lên đúng tên lớp.
                 raise
             trajectory.stop_reason = type(exc).__name__
             try:
                 trajectory.close()
             except OSError:
                 pass
+
+
+# Lỗi gateway làm hỏng cả lượt: số lần cổng chặn gấp đôi số bước đã làm được, kéo dài từ 2 phút.
+GATEWAY_ERRORS = ("RateLimitError", "APIConnectionError", "ServiceUnavailableError", "InternalServerError")
+RUINED_MIN_BLOCKS = 30
+RUINED_MIN_SPAN_SEC = 120.0
+
+
+def _gateway_ruined(exc: Exception, trajectory) -> bool:
+    if type(exc).__name__ not in GATEWAY_ERRORS:
+        return False
+    times = [float(e.get("sec") or 0) for e in trajectory.gateway_log if _is_block(str(e.get("event", "")))]
+    # Bị chặn dày và kéo dài (không phải vài lỗi lẻ) mà bài mới làm được ít bước.
+    return len(times) >= max(RUINED_MIN_BLOCKS, 2 * len(trajectory.steps)) and max(times) - min(times) >= RUINED_MIN_SPAN_SEC
+
+
+def _is_block(event: str) -> bool:
+    return event == "429" or (event[:1] == "5" and event.isdigit()) or "Connection" in event or "Timeout" in event
