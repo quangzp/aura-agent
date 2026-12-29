@@ -104,6 +104,7 @@ def test_xlsx(d):
     wb.save(p)
     assert "nhiều sheet" in loi(cb.doc_xlsx, p) and "công thức" in loi(cb.doc_xlsx, p, "Hai")
     assert cb.doc_xlsx(p, "Sổ", vung="A2:B3", tieu_de=False)[0] == {"A": "A", "B": 5, "_dong": 2}
+    assert "không có ô nào" in loi(cb.sua_xlsx, p, q, "Sổ", {})
     cb.sua_xlsx(p, q, "Sổ", {"B3": 9})
     w = openpyxl.load_workbook(q)
     assert w["Sổ"]["B3"].value == 9 and w["Sổ"]["B2"].number_format == "0.00" and w["Hai"]["A1"].value == "=1+1"
@@ -132,24 +133,6 @@ def test_doc_trang():
         assert cb.doc_trang("http://x/lech")["bang"] == [[["A"], ["1", "2"]]]
     finally:
         trang.tai = cu
-
-
-def test_sua_theo_dong(d):
-    import openpyxl
-    wb = openpyxl.Workbook()
-    for r in (["Tên", "Lớp", "Điểm"], ["A", "K1", 3], ["B", None, None]):
-        wb.active.append(r)
-    wb.active.title = "S"
-    wb.create_sheet("Khác")
-    wb.save(d / "a.xlsx")
-    ds = cb.doc_xlsx(d / "a.xlsx", "S")
-    ds[1]["Lớp"] = "K1"  # điền xuống để tính, không phải ô được ghi
-    assert "không có ô nào" in loi(cb.sua_xlsx, d / "a.xlsx", d / "b.xlsx", "S", ds, ["Điểm"])
-    ds[1]["Điểm"] = 0
-    cb.sua_xlsx(d / "a.xlsx", d / "b.xlsx", "S", ds, cot=["Điểm"])
-    w = openpyxl.load_workbook(d / "b.xlsx")
-    assert w.sheetnames == ["S", "Khác"] and w["S"]["C3"].value == 0 and w["S"]["B3"].value is None and w["S"]["C2"].value == 3
-    assert "cot=" in loi(cb.sua_xlsx, d / "a.xlsx", d / "b.xlsx", "S", [dict(x) for x in ds], ["Điểm"])
 
 
 def test_cot_khong_co(d):

@@ -129,8 +129,7 @@ LOI_NHAC_TEP = """Viết MỘT script Python hoàn chỉnh làm trọn công vi�
 - Chữ gõ tay thì xét theo nghĩa cả câu, không dò từ khóa. Gặp giá trị ngoài dự liệu thì raise, đừng bỏ qua.
 - Sửa một bảng tính có sẵn thì giữ nguyên mọi sheet và ô khác: dùng `sua_xlsx`, vì `ghi_xlsx` tạo tệp mới chỉ có một sheet. Số thì ghi kiểu số, không ghi thành chữ.
 - Tên biến chỉ gồm chữ, số, gạch dưới (không có %). Định nghĩa hàm trước khi gọi. Cuối cùng in: số dòng đã đọc, số dòng bị loại theo từng lý do, và kết quả đã ghi.
-- Quy định nêu công thức thì code đúng công thức ấy, đừng suy ra công thức khác từ lời giải thích đi kèm. Mã, tên ghi ra theo đúng dạng chuẩn đề nêu, không chép dạng gõ lệch.
-Trả lời gồm hai phần. Phần một: dàn ý tối đa 12 dòng ngắn, các bước theo đúng thứ tự làm, kèm công thức chép từ quy định và cách hiểu những câu dễ hiểu ngược. Phần hai: đúng một khối ```python làm theo dàn ý đó, code gọn, ghi chú ngắn, không cân nhắc hay đổi cách làm giữa chừng trong code.
+Code gọn, ghi chú ngắn, không viết lời suy nghĩ. Chỉ trả về một khối ```python.
 
 ## Đề bài
 {de}
@@ -420,17 +419,16 @@ def soat_khung(nhac: str, script: str) -> list[str]:
 def chua_ten(script: str) -> str:
     """Model hay viết biến "phần trăm phạt" thành `%_phat`: đổi tên lại nếu nhờ vậy mà script hết lỗi cú pháp."""
     moi = re.sub(r"%_(?=\w)", "pt_", script)
-    if moi == script:
-        return script
     try:
         ast.parse(script)
+        return script
     except SyntaxError:
-        try:
-            ast.parse(moi)
-            return moi
-        except SyntaxError:
-            pass
-    return script
+        pass
+    try:
+        ast.parse(moi)
+        return moi
+    except SyntaxError:
+        return script
 
 
 async def ap(script: str, tep: list[str], environment: BaseEnvironment, deadline: float, kieu: str = "so", chung_tu: list[str] = ()) -> tuple[str, list[str]]:
