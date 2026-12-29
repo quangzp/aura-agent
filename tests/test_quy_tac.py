@@ -219,6 +219,18 @@ may = MayTep()
 nhac = asyncio.run(q.nhac_tep(nho("bảng"), "đề", [RA], may, time.monotonic() + 60))
 assert "/tmp/cong_cu/co_ban.py" in may.co and "co_ban" in nhac
 
+# Hộp thư: mỗi thư một dòng chờ điền; bỏ sót thư, để trống nhóm, điền rồi không dùng đều bị nêu ra.
+hop = nho("bảng", *["văn bản"] * 5)
+for i, n in enumerate(n for n in hop.nguon.values() if n.loai == "văn bản" and n.ma != "N1"):
+    n.ten = f"/app/files/hop_thu/thu_{i}.txt"
+nhac = asyncio.run(q.nhac_tep(hop, "đề", [RA], MayTep(), time.monotonic() + 60))
+assert nhac.count('    {"tep": "thu_') == 5, nhac
+du = "NGHIA_1 = {'a': 'x', 'b': 'y'}\nSU_VIEC = [" + ", ".join(f'{{"tep": "thu_{i}.txt"}}' for i in range(5)) + "]\nprint(NGHIA_1, SU_VIEC)\n"
+assert q.soat_khung(nhac, du) == []
+assert "'b'" in q.soat_khung(nhac, du.replace("'y'", "''"))[0]
+assert "thu_3" in q.soat_khung(nhac, du.replace("thu_3", "thu_0"))[0]
+assert "SU_VIEC" in q.soat_khung(nhac, du.replace(", SU_VIEC)", ")"))[0]
+
 import doc
 k = []
 doc.nghia_cot("D (Ghi chú)", ["Tạm tính", "Đã chốt", "Bổ sung sót", "Giảm trừ", "Số tạm"] * 2, k)

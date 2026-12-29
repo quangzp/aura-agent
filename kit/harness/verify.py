@@ -310,7 +310,7 @@ async def check(
             orig_sheets = _match_input_sheets(out_path, cur_sheets, by_name)
             if orig_sheets is not None and cur_sheets != orig_sheets:
                 problems.append(
-                    f"tệp {out_path} có danh sách sheet khác tệp gốc: gốc {orig_sheets}, hiện {cur_sheets}"
+                    f"tệp {out_path} có danh sách sheet khác tệp gốc: gốc {orig_sheets}, hiện {cur_sheets}; mở tệp gốc ra sửa ô (`co_ban.sua_xlsx`), đừng tạo tệp mới"
                 )
         return problems
     except asyncio.CancelledError:

@@ -51,6 +51,16 @@ def giai_ma(data, bang):
     return "".join(ra)
 
 
+class Dong(dict):
+    """Một dòng của bảng. Hỏi tên cột không có thì báo lỗi, kể cả .get(): trả None thì cột đọc trượt lặng lẽ thành 0."""
+
+    def __missing__(self, k):
+        raise KeyError(f"bảng không có cột {k!r}; các cột: {list(self)}")
+
+    def get(self, k, mac_dinh=None):
+        return self[k]
+
+
 def _tieu_de(o, noi):
     ten = [str(x).strip() if x is not None else "" for x in o]
     trung = sorted({t for t in ten if t and ten.count(t) > 1})
@@ -95,7 +105,7 @@ def doc_csv(tep, bang=None, ma="utf-8-sig", ngan=None, tieu_de=True):
         loi = [f"ô {t} có byte không giải mã được" for t, x in zip(ten, o) if HONG in x]
         if len(o) != len(ten):
             loi.append(f"có {len(o)} ô, cần {len(ten)}")
-        ra.append({**dict(zip(ten, o + [""] * (len(ten) - len(o)))), "_tep": os.path.basename(tep), "_dong": dong, "_loi": "; ".join(loi)})
+        ra.append(Dong({**dict(zip(ten, o + [""] * (len(ten) - len(o)))), "_tep": os.path.basename(tep), "_dong": dong, "_loi": "; ".join(loi)}))
     return ra
 
 
@@ -123,7 +133,7 @@ def doc_xlsx(tep, sheet=None, vung=None, tieu_de=True):
             if tieu_de:
                 continue
         if any(v is not None for v in gia_tri):
-            ra.append({**dict(zip(ten, gia_tri)), "_dong": o[0].row})
+            ra.append(Dong({**dict(zip(ten, gia_tri)), "_dong": o[0].row}))
     return ra
 
 

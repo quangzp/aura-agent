@@ -134,6 +134,19 @@ def test_doc_trang():
         trang.tai = cu
 
 
+def test_cot_khong_co(d):
+    (d / "a.csv").write_text("Mã,Số lần đi muộn\nA,3\n", encoding="utf-8")
+    r = cb.doc_csv(d / "a.csv")[0]
+    assert r.get("Mã") == "A" and "Số lần đi muộn" in str(loi_khoa(r, "AL"))  # đọc trượt cột thì báo, không trả None
+
+
+def loi_khoa(r, k):
+    try:
+        r.get(k, 0)
+    except KeyError as e:
+        return e
+
+
 if __name__ == "__main__":
     for ten, ham in list(globals().items()):
         if ten.startswith("test_"):

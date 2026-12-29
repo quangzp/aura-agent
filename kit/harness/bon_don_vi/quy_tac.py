@@ -6,6 +6,7 @@ nguồn nào không dùng tới thì phải nói lý do. Hỏng thì trả None,
 """
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import re
@@ -123,10 +124,10 @@ VIEC_SAU = """- Bước sau có người khác THAO TÁC trên phần mềm theo
 """
 
 LOI_NHAC_TEP = """Viết MỘT script Python hoàn chỉnh làm trọn công việc dưới đây rồi ghi tệp kết quả: {tep}. Dữ liệu đã in đủ ở dưới, không có lượt xem thêm; script tự mở tệp gốc để lấy số liệu, không chép tay bảng vào script, không sửa tệp gốc.
-- Làm đúng từng vế của đề và quy định, cả ngoại lệ và thứ tự trước sau. Tính trên list dict trong bộ nhớ, mỗi dòng giữ số dòng gốc của nó; tính xong hết mới ghi.
+- Làm đúng từng vế của đề và quy định, cả ngoại lệ và thứ tự trước sau. Tính trên list dict trong bộ nhớ, mỗi dòng giữ số dòng gốc của nó; tính xong hết mới ghi. Đề có nhiều việc nối nhau thì mỗi việc sửa thẳng vào dòng trong bộ nhớ, để việc sau thấy giá trị mới.
 - Dữ kiện nằm trong lời văn (thư, thông báo, mô tả dài) thì bạn tự đọc rồi ghi sẵn vào hằng số kèm mã hoặc số dòng, tên riêng chép đủ như trong bài; đừng viết regex tách câu. Hằng số chỉ ghi sự việc (ai, chức vụ, ngày, việc gì, cho mã nào, thời hạn, hạn mức), đừng ghi sẵn kết luận: quy định đòi điều kiện gì về người, ngày, số tiền, thư sau thay thư trước thì code xét từng điều kiện. Bài chỉ đọc rồi chép thì script không cần phần tính.
 - Chữ gõ tay thì xét theo nghĩa cả câu, không dò từ khóa. Gặp giá trị ngoài dự liệu thì raise, đừng bỏ qua.
-- Sửa một bảng tính có sẵn thì giữ nguyên mọi ô khác. Số thì ghi kiểu số, không ghi thành chữ.
+- Sửa một bảng tính có sẵn thì giữ nguyên mọi sheet và ô khác: dùng `sua_xlsx`, vì `ghi_xlsx` tạo tệp mới chỉ có một sheet. Số thì ghi kiểu số, không ghi thành chữ.
 - Tên biến chỉ gồm chữ, số, gạch dưới (không có %). Định nghĩa hàm trước khi gọi. Cuối cùng in: số dòng đã đọc, số dòng bị loại theo từng lý do, và kết quả đã ghi.
 Code gọn, ghi chú ngắn, không viết lời suy nghĩ. Chỉ trả về một khối ```python.
 
@@ -147,6 +148,15 @@ Script PHẢI bắt đầu bằng các dict dưới đây, chép đủ mọi kh�
 ```python
 {khung}
 ```"""
+KHUNG_THU = """
+## Bảng sự việc phải điền
+Script PHẢI có bảng dưới đây, mỗi thư đúng một dòng, đủ mọi thư; thư có hai việc thì thêm dòng. Chỉ điền sự việc đọc được trong thư. `viec` là tên loại việc bạn đặt, thư không liên quan thì ghi "khong_lien_quan". Code duyệt SU_VIEC theo ngày và xét từng điều kiện của quy định trên các trường này; ngoài bảng này không ghi sẵn trạng thái cho mã nào.
+```python
+SU_VIEC = [
+{dong}
+]
+```"""
+DONG_THU = '    {{"tep": {tep}, "ngay": "", "chuc_vu_nguoi_gui": "", "viec": "", "cho_ma": "", "chi_tiet": {{}}}},  # chi_tiet: thời hạn, hạn mức, số tiền, người được ủy quyền... nếu thư có nêu'
 SUA_TEP = """Script vừa rồi:
 ```python
 {script}
@@ -224,8 +234,16 @@ async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnviro
         return None
     ma_bang = {n.ma for n in mem.nguon.values() if n.loai == "bảng"}
     quy_dinh = "\n\n".join(m.day_du() for m in mem.muc.values() if not m.bi_thay_boi and m.nguon != ma_de and m.nguon not in ma_bang)
+    khung = KHUNG.format(khung="\n".join(ra["khung"])) if ra["khung"] else ""
+    # Nhiều tệp chữ cùng thư mục là hộp thư, tập biên bản: thiếu một cái là sai một mục mà không ai thấy.
+    thu_muc: dict[str, list[str]] = {}
+    for n in mem.nguon.values():
+        if n.loai == "văn bản" and n.ma != ma_de:
+            thu_muc.setdefault(n.ten.rpartition("/")[0], []).append(n.ten.rpartition("/")[2])
+    if thu := [t for ds in thu_muc.values() if len(ds) >= 4 for t in sorted(ds)]:
+        khung += KHUNG_THU.format(dong="\n".join(DONG_THU.format(tep=json.dumps(t, ensure_ascii=False)) for t in thu))
     return LOI_NHAC_TEP.format(
-        tep=", ".join(tep), de=de.strip(), quy_dinh=quy_dinh or "Nằm cả trong đề bài.", thu_vien=thu_vien, du_lieu=ra["chu"], khung=KHUNG.format(khung="\n".join(ra["khung"])) if ra["khung"] else "",
+        tep=", ".join(tep), de=de.strip(), quy_dinh=quy_dinh or "Nằm cả trong đề bài.", thu_vien=thu_vien, du_lieu=ra["chu"], khung=khung,
     )
 
 
@@ -357,6 +375,10 @@ async def lam(
         if not loi and not viec_sau:
             loi += await verify.check(environment, dau_vao, de, deadline)
         trajectory.record_tool_results([{"tool_call_id": CHAY[kieu], "name": CHAY[kieu], "output": "\n".join(dict.fromkeys([ra, *loi]))}], elapsed_sec=time.monotonic() - (goc_gio or 0))
+        if kieu == "tep" and not loi and duoc is None and (loi_khung := soat_khung(nhac, script)):
+            duoc, tot = ra, script  # chạy được rồi: chỉ nhờ xem lại một lần, hỏng thì giữ bản này
+            tin = [tin[0], {"role": "user", "content": SUA_TEP.format(script=script, loi="\n".join(loi_khung)[:4000])}]
+            continue
         if not loi:
             chua = [x.removeprefix(XEM) for x in ra.splitlines() if x.startswith(XEM)]
             if duoc is not None or not chua:
@@ -370,6 +392,27 @@ async def lam(
         truoc = script
         tin = [tin[0], {"role": "user", "content": (SUA_TEP if kieu == "tep" else SUA).format(script=script, loi="\n".join(loi)[:4000])}]
     return duoc
+
+
+def soat_khung(nhac: str, script: str) -> list[str]:
+    """Chỗ trong khung mà script bỏ trống, bỏ sót, hoặc điền rồi không dùng."""
+    loi = []
+    try:
+        cay = ast.parse(script)
+    except SyntaxError:
+        return []
+    dung = [n.id for n in ast.walk(cay) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
+    for g in (n for n in cay.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)):
+        ten = g.targets[0].id
+        if ten.startswith("NGHIA_") and isinstance(g.value, ast.Dict):
+            trong = [k.value for k, v in zip(g.value.keys, g.value.values) if isinstance(k, ast.Constant) and isinstance(v, ast.Constant) and v.value in ("", None)]
+            if trong:
+                loi.append(f"{ten} còn khóa chưa điền nhóm: {trong}. Đọc nghĩa từng khóa rồi điền, nhóm bình thường cũng phải có tên.")
+        if (ten == "SU_VIEC" or ten.startswith("NGHIA_")) and ten not in dung:
+            loi.append(f"{ten} đã điền nhưng code không dùng tới.")
+    if thieu := [t for t in re.findall(r'^    {"tep": ("[^"]+")', nhac, re.M) if json.loads(t) not in script]:
+        loi.append(f"SU_VIEC thiếu {', '.join(thieu)}.")
+    return loi
 
 
 async def ap(script: str, tep: list[str], environment: BaseEnvironment, deadline: float, kieu: str = "so", chung_tu: list[str] = ()) -> tuple[str, list[str]]:
