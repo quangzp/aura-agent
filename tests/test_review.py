@@ -13,6 +13,7 @@ from harbor.environments.base import ExecResult
 from harbor.models.agent.context import AgentContext
 from harness import review
 from harness.agent import VnptAgent
+from harness.llm import thinking_args
 
 SCRIPT, REQUESTS = [], []
 DE = "Duyệt hoặc từ chối các đề nghị đang chờ của Phòng Kế toán theo quy chế trong /app/files/quy_che.pdf. Ghi /app/output/answer.json."
@@ -55,6 +56,8 @@ class Env:
         self.commands.append(command)
         if "head -c" in command and review.PLAN_PATH in command:
             return ExecResult(stdout=self.plan, stderr="", return_code=0)
+        if review.DOC_DIR in command and "=====TEP" in command:
+            return ExecResult(stdout=f"\n=====TEP {review.DOC_DIR}/app_files_quy_che.pdf.txt\nĐiều 2. Chỉ dùng chuỗi mới nhất.\n", stderr="", return_code=0)
         if "find /app" in command:
             return ExecResult(stdout="/app/files/quy_che.pdf\n", stderr="", return_code=0)
         return ExecResult(stdout="ok\n", stderr="", return_code=0)
@@ -124,6 +127,36 @@ async def test_flow():
     print("PASS: flow")
 
 
+async def test_thinking():
+    # Tham số bật suy luận khác nhau theo model.
+    assert thinking_args("t/v-pro", "low") == {"reasoning_effort": "low"}
+    assert thinking_args("t/v-flash") == thinking_args("t/v-swift") == {"extra_body": {"chat_template_kwargs": {"enable_thinking": True}}}
+    # Bài chỉ ghi tệp, không có kỹ năng xét duyệt.
+    de = "Rà soát tệp theo quy định trong /app/files/quy_che.pdf. Ghi /app/output/answer.json."
+    # Tắt: kết thúc ngay, không gọi v-pro.
+    traj = await run([fin], Env(), de)
+    assert len(REQUESTS) == 1 and review.FINISH_GATE_MSG not in outputs(traj)
+    review.THINKING = "medium"
+    try:
+        traj = await run([fin, sh("1", "python3 /tmp/ke.py > /tmp/plan.json"), reply("SAI CHUNG: Điều 2"), sh("2", "python3 /tmp/sua.py"), fin], Env(), de)
+        outs = outputs(traj)
+        assert outs[0] == review.FINISH_GATE_MSG and "SAI CHUNG" in outs[1], outs
+        r = REQUESTS[2]
+        assert r["model"] == "t/v-pro" and r["reasoning_effort"] == "medium" and r["max_tokens"] == review.THINKING_MAX_TOKENS
+        assert "Chỉ dùng chuỗi mới nhất" in r["messages"][0]["content"], "quy chế đọc bằng doc.py phải tới tay người duyệt"
+        assert all("reasoning_effort" not in q and "chat_template_kwargs" not in q for i, q in enumerate(REQUESTS) if i != 2)
+        assert len(REQUESTS) == 5 and sum(o == review.FINISH_GATE_MSG for o in outs) == 1
+        # Không chịu viết kế hoạch thì chỉ nhắc một lần rồi cho kết thúc.
+        await run([fin, fin], Env(plan=""), de)
+        assert len(REQUESTS) == 2
+        # Đề không nhắc quy định: không chặn.
+        await run([fin], Env(), "Chép /app/files/a.txt sang /app/output/a.txt.")
+        assert len(REQUESTS) == 1
+    finally:
+        review.THINKING = ""
+    print("PASS: thinking")
+
+
 async def test_playbook_strip_and_fallback():
     # Bài web + quy định + JSON: nạp hướng làm kèm ví dụ; ví dụ bị gỡ sau khi kế hoạch được duyệt.
     de = "Xử lý các đề nghị trên http://erp.local/a theo /app/files/quy_che.pdf. Ghi /app/output/answer.json."
@@ -147,4 +180,5 @@ URL = f"http://127.0.0.1:{server.server_port}/v1"
 if __name__ == "__main__":
     test_helpers()
     asyncio.run(test_flow())
+    asyncio.run(test_thinking())
     asyncio.run(test_playbook_strip_and_fallback())

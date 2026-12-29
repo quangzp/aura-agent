@@ -10,6 +10,7 @@ import re
 import shlex
 import tempfile
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +41,14 @@ TRANSCRIBE_PROMPT = (
     "Chép lại nguyên văn toàn bộ chữ trong ảnh, giữ dấu tiếng Việt, số và mã đúng từng ký tự. "
     "Bảng thì mỗi hàng một dòng, các ô cách nhau bằng ' | '. "
     "Chỉ ghi chú 'gạch ngang' hay đánh dấu ✓/✗ khi nhìn thấy rõ trên ảnh. Chỉ trả nội dung."
+)
+
+# Bật lúc lập bản chữ cho sub-agent: người đọc bản chữ không thấy ảnh, nên phần không phải chữ phải được tả ra.
+DESCRIBE: ContextVar[bool] = ContextVar("DESCRIBE", default=False)
+DESCRIBE_PROMPT = (
+    " Riêng lần này, sau phần chữ của mỗi ảnh thêm một dòng '[DIỄN GIẢI]' rồi tả ngắn những gì nhìn thấy mà chữ chép không nói được: "
+    "con dấu (chữ trong dấu, đóng đè lên dòng nào), chữ ký, dòng hay giá trị bị gạch, ô có dấu ✓/✗ và ô để trống, chữ viết tay thêm, chữ hoặc số nhìn không rõ. "
+    "Chỉ tả điều thấy trên ảnh, không suy đoán ý nghĩa; không có gì thì ghi 'không có'."
 )
 
 
@@ -210,7 +219,7 @@ async def _call_vision(
     pool: ModelPool,
 ) -> tuple[str | None, str | None]:
     n = len(b64_list)
-    prompt = TRANSCRIBE_PROMPT + f" Có {n} ảnh; trước nội dung của mỗi ảnh ghi một dòng '=== ẢNH k ===' (k từ 1 đến {n})."
+    prompt = TRANSCRIBE_PROMPT + (DESCRIBE_PROMPT if DESCRIBE.get() else "") + f" Có {n} ảnh; trước nội dung của mỗi ảnh ghi một dòng '=== ẢNH k ===' (k từ 1 đến {n})."
     content_parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     content_parts.extend({"type": "image_url", "image_url": {"url": f"data:image/{'jpeg' if b64.startswith('/9j/') else 'png'};base64,{b64}"}} for b64 in b64_list)
     messages = [{"role": "user", "content": content_parts}]
@@ -260,6 +269,30 @@ async def _call_vision(
     return None, None
 
 
+def _pack_pages(jobs: list[tuple[str, int, str]]) -> list[list[tuple[str, int, str]]]:
+    """Gom trang scan thành từng lượt gọi, mỗi tệp nằm trọn trong một lượt; chỉ tách tệp dài hơn PAGES_PER_CALL trang."""
+    by_file: dict[str, list[tuple[str, int, str]]] = {}
+    for job in jobs:
+        by_file.setdefault(job[0], []).append(job)
+    batches: list[list[tuple[str, int, str]]] = []
+    for pages in by_file.values():
+        for i in range(0, len(pages), PAGES_PER_CALL):
+            part = pages[i : i + PAGES_PER_CALL]
+            room = next((b for b in batches if len(b) + len(part) <= PAGES_PER_CALL), None)
+            if room is None:
+                batches.append(part)
+            else:
+                room.extend(part)
+    return batches
+
+
+def _split_point(items: list[tuple[str, int, str]]) -> int:
+    """Chỗ chia đôi khi phải hỏi lại: ranh giới giữa hai tệp gần giữa nhất, chỉ có một tệp thì chia giữa."""
+    mid = len(items) // 2
+    edges = [i for i in range(1, len(items)) if items[i][0] != items[i - 1][0]]
+    return min(edges, key=lambda i: abs(i - mid)) if edges else mid
+
+
 async def _transcribe_items(
     client: AsyncOpenAI,
     model: str,
@@ -278,7 +311,7 @@ async def _transcribe_items(
             return {(pdf, p): text for (pdf, p, _), text in zip(items, parts)}
     if len(items) == 1:
         return {}
-    mid = len(items) // 2
+    mid = _split_point(items)
     out = await _transcribe_items(client, model, trajectory, deadline, items[:mid], pool)
     out.update(await _transcribe_items(client, model, trajectory, deadline, items[mid:], pool))
     return out
@@ -486,7 +519,7 @@ async def read_document(
 
     transcribed: set[str] = set()
     if scan_jobs:
-        batches = [scan_jobs[i : i + PAGES_PER_CALL] for i in range(0, len(scan_jobs), PAGES_PER_CALL)]
+        batches = _pack_pages(scan_jobs)
         batch_results = await asyncio.gather(
             *(_transcribe_batch(sem, environment, client, model, trajectory, deadline - TRANSCRIBE_RESERVE_SEC, batch, pool or ModelPool([model])) for batch in batches)
         )

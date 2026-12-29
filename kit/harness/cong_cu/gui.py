@@ -4,6 +4,7 @@
 Biểu mẫu:  python3 gui.py URL_TRANG --form ACTION 'tên=giá trị' ...
            URL_TRANG là trang có biểu mẫu. Ô không nêu thì giữ giá trị đang có trên trang, kể cả ô ẩn.
 API JSON:  python3 gui.py --api URL_API 'tên=chuỗi' 'tên:=JSON' ...      (--pt PUT nếu không phải POST)
+           Địa chỉ nhận dữ liệu kiểu biểu mẫu thay vì JSON: thêm --urlencoded.
 Xác nhận:  python3 gui.py --tiep      gửi biểu mẫu trên trang mà lần gửi ngay trước trả về.
 Giá trị dài hoặc nhiều dòng: 'tên=@/tmp/tep.txt'. Bị chặn mà vẫn chắc chắn muốn gửi: thêm --ep."""
 import hashlib
@@ -29,11 +30,11 @@ class Chan(Exception):
 
 
 def doc_tham_so(argv):
-    co, tu_do, cap = {"--ep": False, "--api": False, "--tiep": False, "--pt": "POST", "--form": None}, [], []
+    co, tu_do, cap = {"--ep": False, "--api": False, "--urlencoded": False, "--tiep": False, "--pt": "POST", "--form": None}, [], []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--ep", "--api", "--tiep"):
+        if a in ("--ep", "--api", "--urlencoded", "--tiep"):
             co[a] = True
         elif a in ("--pt", "--form"):
             i += 1
@@ -49,6 +50,8 @@ def doc_tham_so(argv):
         i += 1
     if co["--tiep"] and (tu_do or co["--api"]):
         raise Chan("--tiep không đi cùng URL hay --api: nó gửi biểu mẫu trên trang vừa nhận")
+    if co["--urlencoded"] and not co["--api"]:
+        raise Chan("--urlencoded chỉ đi cùng --api; biểu mẫu trên trang thì bỏ nó đi")
     if not tu_do and not co["--tiep"]:
         raise Chan("thiếu URL.\n" + __doc__)
     return co, tu_do[0] if tu_do else "", [doc_cap(c, co) for c in cap]
@@ -80,7 +83,7 @@ def chon_form(url, t, action, cho, ep):
     if not ds:
         raise Chan("trang này không có biểu mẫu POST. Đưa URL của trang có biểu mẫu; nếu đây là địa chỉ API thì thêm --api")
     ke = "\nCác biểu mẫu trên trang:\n" + "\n".join(
-        f"--form '{t.form[i][1] or '.'}': " + ", ".join(f"{n}={v!r}" if k == "ẩn" else n for n, v, k in t.form[i][2][:12]) for i in ds[:15])
+        f"--form '{t.form[i][1] or '.'}': " + (", ".join(f"{n}={v!r}" if k == "ẩn" else n for n, v, k in t.form[i][2][:12]) or "(không có ô, chỉ cần bấm)") for i in ds[:15])
     if action is None:
         if len(ds) > 1:
             raise Chan("trang có nhiều biểu mẫu, thêm --form để chọn." + ke)
@@ -104,6 +107,8 @@ def dien_form(t, i, cho, ep):
     o = t.form[i][2]
     ten_co = list(dict.fromkeys(n for n, _, k in o if n and k != "bị khóa"))
     if not ep:
+        if cho and not ten_co:
+            raise Chan("biểu mẫu này không có ô nào, chỉ cần bấm: bỏ hết phần 'tên=giá trị' rồi gửi lại")
         if la := [n for n in cho if n not in ten_co]:
             raise Chan(f"biểu mẫu không có ô {', '.join(la)}. Các ô có: {', '.join(ten_co)}")
         for n, v, k in o:
@@ -188,11 +193,17 @@ def main():
             # Ở q0004 agent dùng --api để đọc danh sách, tức gửi POST rỗng lên máy chủ: đó là thao tác ghi thừa.
             raise Chan("--api không có trường nào nên chưa gửi gì. gui.py chỉ để GHI; muốn ĐỌC địa chỉ API thì dùng "
                        f"python3 /tmp/cong_cu/trang.py '{url}'. Nếu thật sự phải gửi POST không có thân, thêm --ep")
-        than_goc = dict(cap)
-        if len(than_goc) != len(cap):
-            raise Chan("có trường bị nêu hai lần; danh sách thì viết 'tên:=[...]'")
-        dich, than, kieu = url, json.dumps(than_goc, ensure_ascii=False).encode(), "application/json"
-        hien = than.decode()
+        if co["--urlencoded"]:
+            if la := [n for n, v in cap if not isinstance(v, str)]:
+                raise Chan(f"--urlencoded chỉ gửi được chữ: viết '{la[0]}=giá trị', danh sách thì nêu tên đó nhiều lần")
+            dich, than, kieu = url, up.urlencode(cap).encode(), "application/x-www-form-urlencoded"
+            hien = "; ".join(f"{n}={v!r}" for n, v in cap)
+        else:
+            than_goc = dict(cap)
+            if len(than_goc) != len(cap):
+                raise Chan("có trường bị nêu hai lần; danh sách thì viết 'tên:=[...]'")
+            dich, than, kieu = url, json.dumps(than_goc, ensure_ascii=False).encode(), "application/json"
+            hien = than.decode()
     else:
         cho = {}
         for n, v in cap:

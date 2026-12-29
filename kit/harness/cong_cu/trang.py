@@ -11,6 +11,7 @@ import urllib.request
 
 LUU = "/tmp/trang"
 PHIEN = "/app/.session"
+MAX_NUT = 10
 MAX_TRANG = 200
 MAX_O = 15
 MAX_IN = 5500  # một lượt shell chỉ trả về khoảng 8.000 ký tự
@@ -24,6 +25,7 @@ class Trang(html.parser.HTMLParser):
         self.chu, self.o, self.hang, self.a, self.sel, self.opt = [], None, None, None, None, None
         self.trong_bang, self.bo, self.trong_title, self.nhap = 0, 0, False, None
         self.js, self.ma, self.trong_js = [], [], False
+        self.nut, self.trong_form, self.trong_nut = {}, False, False  # chữ trên các nút gửi, theo số thứ tự biểu mẫu
         self.chon, self.vung = {}, False  # lựa chọn của từng ô chọn theo (số thứ tự biểu mẫu, tên ô)
 
     def ghi(self, s):
@@ -70,6 +72,7 @@ class Trang(html.parser.HTMLParser):
             self.a = [d["href"], len(self.o if self.o is not None else self.chu)]
         elif tag == "form":
             self.form.append((d.get("method", "get").upper(), d.get("action", ""), []))
+            self.trong_form = True
         elif tag == "input":
             kieu = d.get("type", "text").lower()
             if "disabled" in d:
@@ -80,6 +83,8 @@ class Trang(html.parser.HTMLParser):
                 self.truong(d.get("name", ""), d.get("value", "on"), kieu + (", đang chọn" if "checked" in d else ""))
             elif kieu in ("submit", "button"):
                 self.ghi(f" <{d.get('value', '')}>")
+                if self.trong_form and kieu == "submit":
+                    self.nut.setdefault(len(self.form) - 1, []).append(d.get("value", ""))
                 if d.get("name"):
                     self.truong(d["name"], d.get("value", ""), "nút")
             else:
@@ -90,6 +95,9 @@ class Trang(html.parser.HTMLParser):
                 self.truong(d.get("name", ""), d.get("value", ""), "ẩn" if kieu == "hidden" else loai)
         elif tag == "button":
             self.ghi(" ")
+            if self.trong_form and d.get("type", "submit").lower() == "submit":
+                self.nut.setdefault(len(self.form) - 1, []).append("")
+                self.trong_nut = True
             if d.get("name"):
                 self.truong(d["name"], d.get("value", ""), "nút")
         elif tag == "textarea":
@@ -120,6 +128,10 @@ class Trang(html.parser.HTMLParser):
             self.hang = None
         elif tag == "textarea":
             self.vung = False
+        elif tag == "button":
+            self.trong_nut = False
+        elif tag == "form":
+            self.trong_form = self.trong_nut = False
         elif tag == "a" and self.a:
             nguon = self.o if self.o is not None else self.chu
             self.link.append((re.sub(r"\s+", " ", "".join(nguon[self.a[1]:])).strip(), self.a[0], self.o is not None))
@@ -145,6 +157,8 @@ class Trang(html.parser.HTMLParser):
         if self.trong_title:
             self.tieu_de += data
         else:
+            if self.trong_nut:
+                self.nut[len(self.form) - 1][-1] += data
             if self.vung:
                 n, v, k = self.form[-1][2][-1]
                 self.form[-1][2][-1] = (n, v + (data if v else data.removeprefix("\n")), k)
@@ -436,7 +450,7 @@ def in_api(url, t, gioi_han):
         if "JSON.stringify" in ma:
             print(f"Ghi bằng: python3 /tmp/cong_cu/gui.py --api '{goc}/...' 'trường=giá trị' (danh sách hoặc đối tượng thì viết 'trường:=JSON')")
         else:
-            print(f"Ghi bằng: curl -s -b \"$(cat /app/.session)\" -X POST --data-urlencode 'trường=giá trị' '{goc}/...'")
+            print(f"Ghi bằng: python3 /tmp/cong_cu/gui.py --api --urlencoded '{goc}/...' 'trường=giá trị'")
 
 
 def in_trang(url, het, gioi_han):
@@ -514,10 +528,17 @@ def in_trang(url, het, gioi_han):
     tep = dict.fromkeys(up.urljoin(that, h) for _, h, _ in t.link if re.search(r"(?i)\.(pdf|png|jpe?g|xlsx?|csv|docx?|xml|txt|zip)$", up.urlsplit(h).path))
     if tep:
         print("Tệp trên web, chưa có trong container; tải về bằng: python3 /tmp/cong_cu/trang.py " + " ".join(f"'{u}'" for u in list(tep)[:10]) + (f" ... còn {len(tep) - 10} tệp" if len(tep) > 10 else ""))
-    for method, action, o in t.form:
-        if o:
+    nut_tran = {}
+    for i, (method, action, o) in enumerate(t.form):
+        ten = " / ".join(x for x in (re.sub(r"\s+", " ", x).strip() for x in t.nut.get(i, [])) if x)
+        if not o and method == "POST":
+            # Bảng có thể có một nút giống nhau ở mỗi dòng: chỉ in một ví dụ.
+            nut_tran.setdefault((ten, re.sub(r"\d+", "N", action)), []).append(action or ".")
+        elif o:
             ds = [f"{n}={(v if len(v) < 80 else v[:77] + '...')!r}" + (f" ({k})" if k else "") for n, v, k in o]
-            print(f"Biểu mẫu {method} {action or '(trang này)'}: " + "; ".join(ds[:MAX_O]) + (f"; ... còn {len(ds) - MAX_O} ô" if len(ds) > MAX_O else ""))
+            print(f"Biểu mẫu {method} {action or '(trang này)'}" + (f" [nút: {ten}]" if ten and method == "POST" else "") + ": " + "; ".join(ds[:MAX_O]) + (f"; ... còn {len(ds) - MAX_O} ô" if len(ds) > MAX_O else ""))
+    for (ten, _), noi in list(nut_tran.items())[:MAX_NUT]:
+        print(f"Nút {ten or '(không có chữ)'!r} (không có ô để điền; chỉ bấm khi đề yêu cầu): python3 /tmp/cong_cu/gui.py '{that}' --form '{noi[0]}'" + (f" ... còn {len(noi) - 1} nút cùng dạng" if len(noi) > 1 else ""))
     gui = next((f[1] or "." for f in t.form if f[0] == "POST" and f[2]), None)
     if gui:
         print(f"Gửi biểu mẫu bằng: python3 /tmp/cong_cu/gui.py '{that}' --form '{gui}' 'tên=giá trị' (ô không nêu thì giữ giá trị đang có, kể cả ô ẩn)")

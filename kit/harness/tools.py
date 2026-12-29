@@ -17,8 +17,10 @@ if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
     from openai import AsyncOpenAI
 
+    from .giao_viec import Dispatcher
     from .llm import ModelPool
     from .screen import ScreenState
+    from .subagent import SubReader
     from .trajectory import TrajectoryLogger
 
 SHELL_OUTPUT_LIMIT = 8000
@@ -331,6 +333,8 @@ async def execute_tool(
     notes: list[str] | None = None,
     screen_state: ScreenState | None = None,
     pool: ModelPool | None = None,
+    reader: SubReader | None = None,
+    jobs: Dispatcher | None = None,
 ) -> tuple[str | list[dict[str, Any]], bool]:
     """Parse and run a tool call; return `(output, finished)` without crashing on bad inputs or exec errors."""
     if name != "finish" and time.monotonic() >= deadline:
@@ -344,6 +348,8 @@ async def execute_tool(
     name, args = _redirect(name, args)
     if err := _stub_error(name, args):
         return err, False
+    if reader is not None and (seen := reader.remind(name, args)):
+        return seen, False
     try:
         if name == "shell":
             if screen_state is not None and screen_state.http and isinstance(cmd := args.get("command"), str) and gui_bypass(cmd):
@@ -380,6 +386,12 @@ async def execute_tool(
                 page_counts=doc_counts if doc_counts is not None else {},
                 pool=pool,
             )
+        if name == "chia_doc" and reader is not None and client is not None and pool is not None and trajectory is not None:
+            return await reader.run(
+                args, environment, deadline, client=client, pool=pool, trajectory=trajectory, doc_cache=doc_cache if doc_cache is not None else {}
+            ), False
+        if name == "giao_viec" and jobs is not None and client is not None and pool is not None and trajectory is not None:
+            return await jobs.run(args, environment, deadline, client=client, pool=pool, trajectory=trajectory), False
         if name == "note":
             return _note(args, notes if notes is not None else [])
         if name == "screen" and screen_state is not None:
@@ -388,7 +400,7 @@ async def execute_tool(
             return await run_screen(args, environment, deadline, screen_state)
         if name == "finish":
             return _finish(args)
-        avail = "shell, write_file, view_image, read_document, note, finish" + (", screen" if screen_state is not None else "")
+        avail = "shell, write_file, view_image, read_document, note, finish" + (", screen" if screen_state is not None else "") + (", chia_doc" if reader is not None else "") + (", giao_viec" if jobs is not None else "")
         return f"Error: không có tool {name!r}; chỉ dùng {avail}.", False
     except asyncio.CancelledError:
         raise

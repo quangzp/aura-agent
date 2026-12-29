@@ -60,6 +60,12 @@ class VnptAgent(BaseAgent):
                     # v-pro tính gấp 4 token v-flash ở vòng 2 nên chỉ dùng khi hai model kia đang lỗi, hoặc vài lượt khi kẹt ở một lỗi.
                     fallback_models=[] if forced else [models[m] for m in ("v-swift", "v-flash", "v-pro") if m in models],
                     strong_model=None if forced else models.get("v-pro"),
+                    # Chỉ dùng khi HARNESS_SUBAGENT=1; HARNESS_SUBAGENT_MODEL đổi model để so sánh.
+                    reader_model=models.get(os.environ.get("HARNESS_SUBAGENT_MODEL") or forced or "v-flash"),
+                    # Lượt đọc chéo dùng model khác, để hai bên không cùng nhầm một kiểu.
+                    check_model=None if forced else models.get("v-swift"),
+                    # Model chọn tệp có suy luận, chỉ dùng khi HARNESS_CHON_TEP=1.
+                    select_model=models.get(os.environ.get("HARNESS_CHON_MODEL") or forced or "v-flash"),
                     # HARNESS_THINKING=1 bật suy luận khi chạy thử; mặc định tắt.
                     thinking=os.environ.get("HARNESS_THINKING") == "1",
                     instruction=instruction,

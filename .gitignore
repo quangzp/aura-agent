@@ -1,4 +1,5 @@
 kit/.venv
 kit/.env.team
 kit/*.zip
-do-dac/xem/
+do-dac/
+kit/jobs/

@@ -253,8 +253,31 @@ def test_keep_finished_work():
     print("PASS: keep_finished_work")
 
 
+def test_limit_reason():
+    """Lỗi 429 ghi kèm lý do và số hạn mức còn lại, không lộ khóa; lỗi khác giữ nguyên dạng cũ."""
+    key = "sk-" + "abcDEF123456" * 3
+    r = httpx.Response(429, headers={"x-ratelimit-remaining-tokens": "0", "Retry-After": "12", "x-khac": "1"}, request=httpx.Request("POST", "http://x"))
+    exc = openai.RateLimitError("x", response=r, body={"error": {"message": f"Limit type: tokens. Current limit: 80000, key {key}", "code": "429"}})
+    c = Client(lambda _m, n: exc if n == 1 else status(500))
+    pool = llm.ModelPool(["a"])
+
+    async def go():
+        for _ in range(2):
+            try:
+                await pool.send(c, "a", deadline=time.monotonic() + 5)
+            except openai.APIError:
+                pass
+    asyncio.run(go())
+    a, b = pool.log
+    assert a["event"] == "429" and "Limit type: tokens. Current limit: 80000" in a["ly_do"] and "abcDEF" not in str(a), a
+    assert a["header"] == {"x-ratelimit-remaining-tokens": "0", "retry-after": "12"} and set(b) == {"sec", "model", "event"}, (a, b)
+    assert llm.limit_reason(ValueError("x")) == {}
+    print("PASS: limit_reason")
+
+
 if __name__ == "__main__":
     test_delays()
+    test_limit_reason()
     llm.RETRY_DELAYS, llm.RATE_LIMIT_DELAYS, llm.MIN_CALL_SEC = (0.01, 0.02), (0.01,), 0.1
     test_pool()
     test_quota()

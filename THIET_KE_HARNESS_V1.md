@@ -542,7 +542,9 @@ Kiểm thử có ba kiểu gọi API. Đã thử trên trang thật của 4 bài
 
 Trước đây chỉ phần đọc trang có script, còn gửi thì model tự viết `curl` theo hướng dẫn. Cookie gửi sai kiểu khoảng 45 bước ở b0002 và 33 bước ở b0003. Nay `gui.py` lo phần cố định, model chỉ nêu trang, nơi gửi và giá trị. `trang.py` in sẵn lệnh `gui.py` cho từng trang.
 
-Script không tự gửi lại khi mất kết nối và không tự bấm xác nhận: trang xác nhận được in ra để model kiểm tra, rồi model gọi `--tiep`. Đã thử trên trang thật của 4 bài (biểu mẫu thường, bảng sửa hàng loạt, trang có bước xác nhận, API JSON). Chưa chạy với model, nên chưa biết model có dùng thay `curl` hay không.
+Script không tự gửi lại khi mất kết nối và không tự bấm xác nhận: trang xác nhận được in ra để model kiểm tra, rồi model gọi `--tiep`. Đã thử trên trang thật của 4 bài (biểu mẫu thường, bảng sửa hàng loạt, trang có bước xác nhận, API JSON). Thử với model ở 3 bài trước khi chạy `q0004`: model dùng `gui.py`, không tự viết `curl` lần nào.
+
+Lượt thử đó lộ ra một chỗ hụt: `trang.py` bỏ qua biểu mẫu chỉ có nút bấm, nên ở `d6.huy-doi-don.s0002` agent mất khoảng 12 bước mới tìm ra chỗ gửi của nút "Đóng yêu cầu". Nay biểu mẫu loại này được in kèm chữ trên nút và lệnh `gui.py`, biểu mẫu có ô cũng ghi tên nút. `q0004` chạy bản trước khi sửa chỗ này.
 
 ### 10.11. Nhận ra khi kẹt ở cùng một lỗi (27/12/2026)
 

@@ -63,6 +63,9 @@ class TrajectoryLogger:
         self.total_output_tokens = 0
         self.stop_reason: str | None = None
         self.gateway_log: list[dict[str, Any]] = []
+        # Các lượt gọi và số liệu của phần khảo sát tệp, chạy trước bước đầu tiên.
+        self.prep_calls: list[dict[str, Any]] = []
+        self.prep_info: dict[str, Any] = {}
 
     def _save(self, *, retry_sec: float = 1.0, raise_on_busy: bool = False) -> None:
         _write_atomic(
@@ -74,6 +77,7 @@ class TrajectoryLogger:
                 "total_output_tokens": self.total_output_tokens,
                 **({"stop_reason": self.stop_reason} if self.stop_reason else {}),
                 **({"gateway": self.gateway_log} if self.gateway_log else {}),
+                **({"khao_sat": {**self.prep_info, "sub_calls": self.prep_calls}} if self.prep_calls or self.prep_info else {}),
                 "steps": self.steps,
             },
             retry_sec=retry_sec,
@@ -105,20 +109,21 @@ class TrajectoryLogger:
         )
         self._save()
 
-    def record_sub_call(self, *, model: str, response: Any) -> None:
+    def record_sub_call(self, *, model: str, response: Any, **more: Any) -> None:
         usage_dict = _extract_usage(response)
         self.total_input_tokens += usage_dict["prompt_tokens"]
         self.total_output_tokens += usage_dict["completion_tokens"]
         content = response.choices[0].message.content if getattr(response, "choices", None) else None
-        if self.steps:
-            self.steps[-1].setdefault("sub_calls", []).append(
-                {
-                    "response_id": getattr(response, "id", None),
-                    "model": model,
-                    "content": content,
-                    "usage": usage_dict,
-                }
-            )
+        calls = self.steps[-1].setdefault("sub_calls", []) if self.steps else self.prep_calls
+        calls.append(
+            {
+                "response_id": getattr(response, "id", None),
+                "model": model,
+                "content": content,
+                "usage": usage_dict,
+                **more,
+            }
+        )
         self._save()
 
     def record_tool_results(self, results: list[dict[str, str]], elapsed_sec: float) -> None:

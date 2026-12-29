@@ -85,7 +85,11 @@ def chu_docx(path):
     w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
     def doan(p):
-        s = "".join(t.text or "" for t in p.iter(w + "t"))
+        s = ""
+        for r in p.iter(w + "r"):
+            chu = "".join(t.text or "" for t in r.findall(w + "t"))
+            gach = r.find(f"{w}rPr/{w}strike")
+            s += f"{chu} [gạch ngang]" if chu.strip() and gach is not None and gach.get(w + "val") not in ("0", "false") else chu
         return s
 
     out = []
@@ -140,6 +144,14 @@ def doc(path):
     return chu_html(text) if low.endswith((".html", ".htm")) else text
 
 
+def luu_chu(p, text):
+    """Lưu chữ của tệp vào LUU, trả về đường dẫn bản lưu."""
+    luu = os.path.join(LUU, re.sub(r"[^\w.-]+", "_", p).strip("_") + ".txt")
+    with open(luu, "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    return luu
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -158,9 +170,7 @@ def main():
             text = doc(p).strip()
         except Exception as e:
             text = f"[không đọc được: {type(e).__name__}: {e}]"
-        luu = os.path.join(LUU, re.sub(r"[^\w.-]+", "_", p).strip("_") + ".txt")
-        with open(luu, "w", encoding="utf-8") as f:
-            f.write(text + "\n")
+        luu = luu_chu(p, text)
         gioi_han = MOI_TEP if len(tep) > 1 else TONG
         if da_in >= TONG:
             con_lai.append(p)
@@ -175,4 +185,5 @@ def main():
         print(f"[{len(tep)} tệp; chữ của từng tệp lưu trong {LUU}/]")
 
 
-main()
+if __name__ == "__main__":
+    main()

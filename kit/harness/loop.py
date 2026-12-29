@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import tempfile
 import time
@@ -12,13 +13,13 @@ from typing import TYPE_CHECKING, Any
 from openai import AsyncOpenAI
 
 from .context import SHELL_DIR, compact_history, drop_old_images, drop_reopened_images, shell_to_save
-from .documents import save_expiring_images
+from .documents import DESCRIBE, save_expiring_images
 from .errors import ErrorTracker
 from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_completion
-from .prompts import FALLBACK_MARK, FALLBACK_NOTE, INTERIM_OUTPUT, MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
+from .prompts import EARLY_OUTPUT, FALLBACK_MARK, FALLBACK_NOTE, INTERIM_OUTPUT, MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
 from .screen import ScreenState, screen_tool
-from . import review
-from .skills import prepare, strip_block
+from . import giao_viec, khao_sat, muc_luc, review, subagent
+from .skills import SKILL_DIR, prepare, strip_block
 from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool, is_progress
 from .trajectory import TrajectoryLogger
 from .verify import _OUTPUT_PATH_RE, check, format_problems, missing_outputs, snapshot
@@ -41,10 +42,10 @@ TEMPERATURE = 0.0
 STUCK_TEMPERATURE = 0.3
 # Đủ để model thay thế đọc lại cách làm, gọi lại rồi xem kết quả.
 STRONG_STEPS = 3
-# Trần token thật (vào + ra) mỗi bài, vì hạn mức cả đội có hạn. Chạm mốc đầu thì nhắc chốt như khi gần hết giờ,
-# chạm mốc sau thì thôi gọi model.
-TOKEN_WRAP_UP = int(os.environ.get("HARNESS_TOKEN_WRAP_UP") or 900_000)
-TOKEN_STOP = int(os.environ.get("HARNESS_TOKEN_STOP") or 1_300_000)
+# Mặc định không giới hạn token mỗi bài, chỉ dừng theo giờ và số bước. Cần giữ hạn mức của đội thì đặt hai biến này:
+# chạm mốc đầu thì nhắc chốt như khi gần hết giờ, chạm mốc sau thì thôi gọi model.
+TOKEN_WRAP_UP = int(os.environ.get("HARNESS_TOKEN_WRAP_UP") or 0) or math.inf
+TOKEN_STOP = int(os.environ.get("HARNESS_TOKEN_STOP") or 0) or math.inf
 COMPACT_PROMPT_TOKENS = 24000
 # v-flash nhận tới 128K token và hạn mức mỗi phút cao nhất, nên giữ được hội thoại dài hơn.
 LONG_COMPACT_PROMPT_TOKENS = 48000
@@ -124,6 +125,9 @@ async def run_loop(
     long_models: frozenset[str] = frozenset(),
     fallback_models: list[str] | None = None,
     strong_model: str | None = None,
+    reader_model: str | None = None,
+    check_model: str | None = None,
+    select_model: str | None = None,
     thinking: bool = False,
     instruction: str,
     environment: BaseEnvironment,
@@ -147,7 +151,7 @@ async def run_loop(
         {"role": "user", "content": instruction},
     ]
     last_prompt = consecutive_no_tools = verify_blocks = 0
-    wrap_up_sent = note_reminded = interim_sent = False
+    wrap_up_sent = note_reminded = interim_sent = delegated = False
     plan_reviewed = plan_gated = False
     screen_output = has_screen and bool(_OUTPUT_PATH_RE.findall(instruction or ""))
     output_only_steps = 0
@@ -171,6 +175,51 @@ async def run_loop(
         )
         base_system += skills
         messages[0]["content"] = base_system
+        reader = subagent.SubReader(instruction, reader_model or model, check_model) if subagent.applies(skills, has_screen) else None
+        # Luồng agent chính tự chia việc: vẫn chép scan và tóm tắt trước, nhưng không có bước harness chọn tệp và giao việc.
+        splitting = giao_viec.applies(has_screen)
+        jobs: giao_viec.Dispatcher | None = None
+        plan_cut = False  # bước chia việc đã một lần nghĩ hết giới hạn
+        if reader is not None:
+            tools = [*tools, subagent.TOOL]
+        surveying = (khao_sat.ENABLED or splitting) and not has_screen
+        index = await muc_luc.build(environment, deadline, excerpt_chars=khao_sat.RAW_CHARS if surveying else 0, min_files=khao_sat.MIN_FILES if surveying else muc_luc.MIN_FILES, describe=splitting) if (muc_luc.ENABLED or splitting) and not has_screen else None
+        if index is not None and splitting:
+            described = DESCRIBE.set(True)
+            try:
+                await khao_sat.survey(
+                    index, instruction, environment, deadline, client=client, reader_model=reader_model or model, scan_model=scan_model or model,
+                    select_model=select_model or model, pool=pool, trajectory=trajectory, doc_cache=doc_cache, doc_counts=doc_counts, summary_only=True,
+                )
+            finally:
+                DESCRIBE.reset(described)
+            jobs = giao_viec.Dispatcher(reader_model or model, index, instruction)
+            await index.save(environment, deadline)
+            tools = [*tools, giao_viec.TOOL]
+            base_system += "\n\n" + (SKILL_DIR / "giao_viec.md").read_text(encoding="utf-8").rstrip()
+            await jobs.prepare(environment, deadline)
+            messages += [*jobs.opening(), {"role": "user", "content": "\n\n".join(filter(None, [jobs.ready_text(), giao_viec.PLAN_PROMPT]))}]
+            messages[0]["content"] = base_system
+        elif index is not None:
+            base_system += muc_luc.NOTE.format(n=index.total)
+            if surveying:
+                await khao_sat.survey(
+                    index, instruction, environment, deadline, client=client, reader_model=reader_model or model, scan_model=scan_model or model,
+                    select_model=select_model or reader_model or model, pool=pool, trajectory=trajectory, doc_cache=doc_cache, doc_counts=doc_counts,
+                    splitting=reader is not None,
+                )
+                base_system += khao_sat.note(index)
+                if reader is not None:
+                    reader.skip = khao_sat.skipped(index)
+                    # Việc độc lập được giao ngay; kết quả vào hội thoại như một lần gọi chia_doc để về sau rút gọn được.
+                    done_msgs, assigned = await khao_sat.assign(
+                        index, reader, environment, deadline, client=client, pool=pool, trajectory=trajectory, doc_cache=doc_cache
+                    )
+                    messages += done_msgs
+                    delegated = bool(done_msgs)
+                    base_system += assigned
+            messages[0]["content"] = base_system
+        finish_gate = review.gates_finish(instruction, strong_model, has_screen)
         review_on = review.applies(base_system, strong_model)
         fell_back = False
         for step in range(1, MAX_MODEL_CALLS + 1):
@@ -183,10 +232,11 @@ async def run_loop(
                 output_only_steps >= MAX_OUTPUT_ONLY_STEPS or not await missing_outputs(environment, instruction, deadline)
             ):
                 break
-            if screen_output and not interim_sent and elapsed >= SCREEN_OUTPUT_INTERIM_AT_SEC:
+            delegated = delegated or bool(jobs and jobs.calls)
+            if (screen_output or delegated) and not interim_sent and elapsed >= SCREEN_OUTPUT_INTERIM_AT_SEC:
                 interim_sent = True
                 if missing := await missing_outputs(environment, instruction, deadline):
-                    _add_user(messages, INTERIM_OUTPUT.format(paths=", ".join(missing)))
+                    _add_user(messages, (INTERIM_OUTPUT if screen_output else EARLY_OUTPUT).format(paths=", ".join(missing), bang=f"{(giao_viec if jobs else subagent).OUT_DIR}/"))
             wrap_at = SCREEN_OUTPUT_WRAP_UP_AT_SEC if screen_output else WRAP_UP_AT_SEC
             if not wrap_up_sent and (elapsed >= wrap_at or step >= MAX_MODEL_CALLS - 4 or used >= TOKEN_WRAP_UP or used >= TOKEN_STOP):
                 _add_user(messages, f"{WRAP_UP_PROMPT}{SCREEN_WRAP_UP}" if has_screen else WRAP_UP_PROMPT)
@@ -203,6 +253,10 @@ async def run_loop(
             if strong_left:
                 strong_left -= 1
                 step_model = strong_model or step_model
+            # Bước đầu là đọc mục lục rồi chia việc: chia sai thì hỏng cả bài, nên cho suy luận.
+            planning = jobs is not None and jobs.planning(step)
+            if planning:
+                step_model = select_model or step_model
             # Ngưỡng theo model sắp gọi: đổi sang model có ngưỡng thấp hơn thì rút gọn trước khi gửi.
             compact_at = LONG_COMPACT_PROMPT_TOKENS if pool.pick(step_model) in long_models else COMPACT_PROMPT_TOKENS
             if last_prompt > compact_at and not note_reminded and not wrap_up_sent and not any(map(is_progress, notes)):
@@ -221,8 +275,9 @@ async def run_loop(
 
             response, step_model = await create_completion(
                 client, model=step_model, messages=messages, deadline=deadline,
-                tools=[t for t in tools if t["function"]["name"] in OUTPUT_TOOLS] if output_only else tools, thinking=thinking,
-                hedge_after=SCREEN_HEDGE_AFTER_SEC if has_screen else HEDGE_AFTER_SEC,
+                tools=[t for t in tools if t["function"]["name"] in (OUTPUT_TOOLS if output_only else giao_viec.PLAN_TOOLS)] if output_only or planning else tools, thinking=thinking or (planning and not plan_cut),
+                think_tokens=giao_viec.PLAN_TOKENS if planning else 8192,
+                hedge_after=giao_viec.THINK_HEDGE_SEC if planning else SCREEN_HEDGE_AFTER_SEC if has_screen else HEDGE_AFTER_SEC,
                 temperature=STUCK_TEMPERATURE if stuck else TEMPERATURE,
                 pool=pool,
             )
@@ -235,7 +290,10 @@ async def run_loop(
             is_cut = getattr(choice, "finish_reason", None) == "length"
             if is_cut:
                 # Bị cắt một lần thì model này hay viết dài tiếp ở lượt sau: để model khác làm thay một lúc.
-                pool.rest(step_model)
+                if planning:
+                    plan_cut = True
+                else:
+                    pool.rest(step_model)
                 pool.note(step_model, "bị cắt")
             assistant_msg: dict[str, Any] = {
                 "role": "assistant",
@@ -313,9 +371,16 @@ async def run_loop(
                         notes=notes,
                         screen_state=screen_state,
                         pool=pool,
+                        reader=reader,
+                        jobs=jobs,
                     )
+                    if index is not None:
+                        while reader is not None and reader.done:
+                            index.add_table(*reader.done.pop(0))
+                        index.add_reads(output)
+                        await index.save(environment, deadline)
                     if (
-                        review_on
+                        (review_on or finish_gate)
                         and not plan_reviewed
                         and (review.touches_plan(name, raw_args) or (plan_gated and name == "shell"))
                         and not review.too_late(time.monotonic() - started, has_screen)
@@ -327,9 +392,10 @@ async def run_loop(
                         messages[0]["content"] = base_system + (
                             "\n\n## Sổ ghi chú của bạn\n" + "\n".join("- " + n for n in notes) if notes else ""
                         )
+                        docs = {**await review.read_saved_policies(environment, deadline), **doc_cache} if review.THINKING else doc_cache
                         verdict = await review.review_plan(
                             client, model=strong_model or model, pool=pool, trajectory=trajectory, deadline=deadline,
-                            instruction=instruction, notes=notes, plan=plan, docs=doc_cache,
+                            instruction=instruction, notes=notes, plan=plan, docs=docs,
                         )
                         if verdict:
                             if isinstance(output, list):
@@ -360,6 +426,15 @@ async def run_loop(
                         elif screen_state is not None and not screen_state.finish_checked:
                             screen_state.finish_checked = True
                             output = SCREEN_FINISH_CHECK
+                            done = False
+                        elif (
+                            finish_gate
+                            and not plan_reviewed
+                            and not plan_gated
+                            and not review.too_late(time.monotonic() - started, has_screen)
+                        ):
+                            plan_gated = True
+                            output = review.FINISH_GATE_MSG
                             done = False
                 tool_msg: dict[str, Any] = {"role": "tool", "tool_call_id": tc_id, "content": output}
                 messages.append(tool_msg)

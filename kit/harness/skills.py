@@ -9,10 +9,13 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import giao_viec, khao_sat, muc_luc, subagent
+
 if TYPE_CHECKING:
     from harbor.environments.base import BaseEnvironment
 
 _HERE = Path(__file__).resolve().parent
+SKILL_DIR = _HERE / "ky_nang"
 TOOLS_DIR = "/tmp/cong_cu"
 # Từ chừng này tệp trở lên thì đọc từng tệp là quá tốn lượt.
 MANY_FILES = 8
@@ -90,8 +93,11 @@ def pick_skills(instruction: str, files: list[str], *, screen: bool) -> list[str
         names.append("pdf")
     if not screen and ext & _IMAGE:
         names.append("anh")
-    if len(files) >= MANY_FILES:
+    split = giao_viec.applies(screen) and len(files) >= giao_viec.MIN_FILES
+    if len(files) >= MANY_FILES and not split:
         names.append("nhieu_tep")
+    if subagent.ENABLED and not split and not screen and len(files) >= subagent.MIN_FILES:
+        names.append("chia_doc")
     # Tắt được bằng HARNESS_QUY_CHE=0 để so A/B trên bộ nhỏ.
     if os.environ.get("HARNESS_QUY_CHE") != "0" and re.search(r"quy (chế|định)|chính sách", instruction, re.I) and re.search(r"duyệt|từ chối|hoàn tiền|hạn mức|mã lý do", instruction, re.I):
         names.append("quy_che")
@@ -114,12 +120,15 @@ async def prepare(environment: BaseEnvironment, instruction: str, deadline: floa
     except Exception:
         pass  # không liệt kê được thì vẫn chọn kỹ năng theo lời đề
     names = pick_skills(instruction, files, screen=screen)
-    if not names:
+    split = giao_viec.applies(screen) and len(files) >= giao_viec.MIN_FILES
+    if not names and not split and not (muc_luc.ENABLED and not screen and len(files) >= (khao_sat.MIN_FILES if khao_sat.ENABLED else muc_luc.MIN_FILES)):
         return ""
-    text = "\n\n" + "\n".join((_HERE / "ky_nang" / f"{n}.md").read_text(encoding="utf-8") for n in names).rstrip()
+    text = "\n\n" + "\n".join((SKILL_DIR / f"{n}.md").read_text(encoding="utf-8") for n in names).rstrip()
     try:
-        for tool in ["doc.py", "thu_vien.zip", *(["trang.py", "gui.py"] if "web" in names else [])]:
+        for tool in ["doc.py", "thu_vien.zip", *(["trang.py", "gui.py"] if "web" in names else []), *(["tinh.py"] if split else [])]:
             await asyncio.wait_for(environment.upload_file(_HERE / "cong_cu" / tool, f"{TOOLS_DIR}/{tool}"), timeout)
+        if split:  # tinh.py dùng chung bộ soi dạng số với harness
+            await asyncio.wait_for(environment.upload_file(_HERE / "so_vn.py", f"{TOOLS_DIR}/so_vn.py"), timeout)
     except Exception:
         text += _NO_TOOLS
     if WRITE_PROXY and "web" in names:

@@ -43,7 +43,7 @@ def test_pick():
     assert p("http://gui.local mở quy_che.pdf", ["/app/.gui_token"], screen=True) == []
     assert "nhieu_tep" in p("", [f"/app/x/{i}.txt" for i in range(skills.MANY_FILES)], screen=False)
     names = {f.stem for f in (KIT / "harness" / "ky_nang").glob("*.md")}
-    assert names == {"web", "bang_tinh", "pdf", "anh", "nhieu_tep", "quy_che", "pb_web_policy", "pb_doi_chieu", "pb_gui", "pb_tep"}
+    assert names == {"web", "bang_tinh", "pdf", "anh", "nhieu_tep", "chia_doc", "giao_viec", "quy_che", "pb_web_policy", "pb_doi_chieu", "pb_gui", "pb_tep"}
     # Xét duyệt theo quy chế: thêm kỹ năng tính bằng script, cả bài màn hình; tắt được bằng HARNESS_QUY_CHE=0.
     de = "Duyệt hoặc từ chối các đề nghị theo quy chế công tác phí"
     assert p(de, [], screen=True) == ["quy_che"] and p("Đọc quy chế rồi tóm tắt", [], screen=False) == []
@@ -482,6 +482,7 @@ def test_doc():
 WEB_JS = {
     "/app": "<title>Kho</title><div id=app>Đang tải…</div><script src='/a/chinh.js' type=module></script><script>fetch('/kho/toi')</script>",
     "/trong": "<title>Trống</title><div>Đang tải…</div><script>var a = 1 / 2;</script>",
+    "/kv": "<title>Kho</title><div>Đang tải…</div><script>$.post('/kho/kv/luu', { ma: m, ghi: g })</script>",
     "/thuong": "<title>Thường</title><p>Có bảng</p><table><tr><td>1</td></tr></table><script src='/a/chinh.js'></script>",
     "/kho/toi": '{"ten": "Lan"}',
     "/a/chinh.js": """// gọi /kho/... và "/kho/chu-thich
@@ -539,6 +540,9 @@ hai</textarea>
 <form method=post action='/dn/huy'><input type=hidden name=ma value='DN-1'></form>
 <table><tr><td><form method=post action='/dn/dong'><input type=hidden name=dong value=1><input name=sl value=5></form></td></tr>
 <tr><td><form method=post action='/dn/dong'><input type=hidden name=dong value=2><input name=sl value=7></form></td></tr></table>
+<form method=post action='/dn/dong-yc'><button>Đóng
+ yêu cầu</button></form><button>Nút ngoài</button><form action='/tim'><button>Tìm</button></form>
+<form method=post action='/dn/7/xoa'><input type=submit value=Xóa></form><form method=post action='/dn/8/xoa'><input type=submit value=Xóa></form>
 <form method=post action='/dn/nut'><button name=viec value=duyet>Duyệt</button><button name=viec value=bo>Bỏ</button></form>"""
 
     def log_message(self, *a):
@@ -591,6 +595,10 @@ def test_gui():
 
         trang = goc + "/dn/DN-1"
         assert f"gui.py '{trang}' --form '/dn/duyet'" in run("trang.py", trang)[1]
+        xem = run("trang.py", trang)[1]
+        assert f"Nút 'Đóng yêu cầu' (không có ô để điền; chỉ bấm khi đề yêu cầu): python3 /tmp/cong_cu/gui.py '{trang}' --form '/dn/dong-yc'\n" in xem, xem
+        assert f"--form '/dn/7/xoa' ... còn 1 nút cùng dạng" in xem and "'/dn/8/xoa'" not in xem, xem
+        assert "Nút 'Nút ngoài'" not in xem and "Nút 'Tìm'" not in xem and "Biểu mẫu POST /dn/nut [nút: Duyệt / Bỏ]: " in xem, xem
         # Chưa đủ rõ hoặc sai thì không gửi gì lên máy chủ.
         for tham_so, ly_do in (
             ([trang, "tien=5"], "nhiều biểu mẫu, thêm --form"),
@@ -600,9 +608,12 @@ def test_gui():
             ([trang, "--form", "/dn/duyet", "kho=C"], "Các lựa chọn: A, B"),
             ([trang, "--form", "/dn/duyet", "ghi_chu=a\\nb"], "sẽ không xuống dòng"),
             ([trang, "--form", "/dn/dong", "sl=9"], "nêu thêm ô ẩn"),
+            ([trang, "--form", "/dn/dong-yc", "action=close"], "không có ô nào, chỉ cần bấm"),
             ([trang, "--form", "/dn/nut"], "'viec=duyet'; 'viec=bo'"),
             ([goc + "/dn/DN-1", "tien"], "không hiểu tham số"),
             (["--api", goc + "/api/x", "ds:=[1"], "không phải JSON"),
+            (["--api", "--urlencoded", goc + "/api/x", "ds:=[1]"], "chỉ gửi được chữ"),
+            ([trang, "--urlencoded", "--form", "/dn/duyet"], "chỉ đi cùng --api"),
             (["--api", goc + "/api/tickets"], "muốn ĐỌC địa chỉ API thì dùng"),
         ):
             ma, ra = run("gui.py", *tham_so)
@@ -634,11 +645,19 @@ def test_gui():
         ma, ra = run("gui.py", trang, "--form", "/dn/dong", "dong=1", "sl=8")
         assert ma == 0 and "CHƯA XONG" not in ra and "còn biểu mẫu" in ra, ra
         assert "nhiều biểu mẫu" in run("gui.py", "--tiep", "sl=http://x")[1]  # trang chờ là trang mới nhận, không phải bước hủy cũ
+        assert run("gui.py", trang, "--form", "/dn/dong-yc")[0] == 0 and WebGui.nhan[-1][::3] == ("/dn/dong-yc", "")
         # Giữ nguyên nội dung đang có của ô nhiều dòng khi không nêu.
         assert run("gui.py", trang, "--form", "/dn/duyet", "tien=2")[0] == 0 and parse_qs(WebGui.nhan[-1][3])["ghi_chu"] == ["cũ\r\nhai"]
         ma, ra = run("gui.py", "--api", goc + "/api/nhap", "note=Đủ http://x/y", 'lines:=[{"sku": "A", "quantity": "3"}]')
         assert ma == 0 and "PN-1" in ra and WebGui.nhan[-1][1:3] == ("session=abc", "application/json"), ra
         assert json.loads(WebGui.nhan[-1][3]) == {"note": "Đủ http://x/y", "lines": [{"sku": "A", "quantity": "3"}]}
+        # API nhận kiểu biểu mẫu: vẫn có cookie và vẫn chặn gửi trùng.
+        kv = ["gui.py", "--api", "--urlencoded", goc + "/api/kv", "ghi=Đủ & đúng", "ma=A", "ma=B"]
+        ma, ra = run(*kv)
+        assert ma == 0 and "PN-1" in ra and WebGui.nhan[-1][1:3] == ("session=abc", "application/x-www-form-urlencoded"), ra
+        assert parse_qs(WebGui.nhan[-1][3]) == {"ghi": ["Đủ & đúng"], "ma": ["A", "B"]}
+        n = len(WebGui.nhan)
+        assert run(*kv)[1].startswith("CHƯA GỬI: đã gửi y hệt") and len(WebGui.nhan) == n
         for _ in range(2):  # máy chủ từ chối thì được sửa rồi gửi lại, không bị coi là gửi trùng
             ma, ra = run("gui.py", "--api", goc + "/api/loi", "tien=1.5")
             assert ma == 1 and "HTTP 400" in ra and "Số tiền phải là số nguyên" in ra, ra
@@ -647,6 +666,13 @@ def test_gui():
         ma, ra = run("gui.py", "--api", goc + "/api/nhap", "note=khác")
         assert ma == 1 and "KHÔNG RÕ" in ra, ra
     print("PASS: gui")
+
+
+def test_so_anh():
+    from harness.tools import KEEP_FILE_IMAGES
+    chu = (CONG_CU.parent / "ky_nang" / "anh.md").read_text(encoding="utf-8")
+    assert f"chỉ giữ {KEEP_FILE_IMAGES} ảnh gần nhất" in chu
+    print("PASS: so_anh")
 
 
 def test_trang():
@@ -679,6 +705,8 @@ def test_trang():
                      "POST /kho/nhap: khoId, dong", "POST /kho/la: chưa rõ trường", "PUT /kho/v2/thu: tieuDe, noiDung", "POST /kho/ton/{r}/sua: soLuong, lyDo", "DELETE /kho/ton/{r}"):
             assert dong in app.splitlines(), (dong, app)
         assert "chu-thich" not in app and "anh.png" not in app and "offset" in app and "gui.py --api '" in app and "curl" not in app, app
+        kv = run(goc + "/kv").stdout
+        assert f"gui.py --api --urlencoded '{goc}/...'" in kv and "curl" not in kv, kv
         assert '{"ten": "Lan"}' in run(goc + "/kho/toi").stdout
         assert "không tìm thấy địa chỉ API" in run(goc + "/trong").stdout and "JavaScript" not in run(goc + "/thuong").stdout + one.stdout
     assert {m for m, _ in Web.log} == {"GET"}
@@ -687,5 +715,5 @@ def test_trang():
 
 
 if __name__ == "__main__":
-    for t in (test_pick, test_prepare, test_redirect, test_protected, test_note_reminder, test_tien_do, test_cut, test_nguong_theo_model, test_rut_ket_qua, test_rut_tham_so, test_chan_doan_rut_gon, test_luu_truoc_khi_rut, test_nhan_loi, test_cung_loi, test_doc, test_trang, test_gui):
+    for t in (test_pick, test_prepare, test_redirect, test_protected, test_note_reminder, test_tien_do, test_cut, test_nguong_theo_model, test_rut_ket_qua, test_rut_tham_so, test_chan_doan_rut_gon, test_luu_truoc_khi_rut, test_nhan_loi, test_cung_loi, test_doc, test_so_anh, test_trang, test_gui):
         t()

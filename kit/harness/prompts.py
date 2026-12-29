@@ -59,6 +59,11 @@ INTERIM_OUTPUT = (
     "không mở lại danh sách hay trang đã xem, và cập nhật tệp sau mỗi mục."
 )
 
+EARLY_OUTPUT = (
+    "Đã qua nửa thời gian mà chưa có {paths}. Trong lượt này dùng một script lấy các bảng trong {bang} và kết quả đã có để ghi ngay đủ mọi tệp đầu ra, "
+    "kể cả chép tệp vào thư mục đề yêu cầu. Dòng chưa kiểm thì tạm ghi theo bảng. Ghi xong mới kiểm tiếp chỗ nghi ngờ và sửa lại. Chưa gửi hay làm việc không rút lại được khi chưa kiểm."
+)
+
 SCREEN_WRAP_UP = " Trong báo cáo chỉ ghi là đã làm những mục mà bạn đã thấy đổi trạng thái trên màn hình; mục nào chưa làm thì tranh thủ làm nốt trước, không kịp thì nói rõ trong `finish`."
 
 SCREEN_PROMPT = "\n\n## Phần mềm trên màn hình\nDùng công cụ `screen` để thao tác, không gọi `xdotool` hay `import` qua `shell`. Lần đầu gọi `screen` với `actions` rỗng để xem màn hình. Trong ảnh, mỗi ô chữ, nút, ô nhập có khung đỏ và một số trắng trên nền đỏ ở ngay bên trái khung: bấm bằng cách đưa số đó vào `mark`, đừng tự đoán tọa độ. Số thay đổi sau mỗi ảnh, luôn dùng số trên ảnh mới nhất. Ô nhập hẹp có thể che bớt chữ dài, đó không phải là gõ thiếu. Điền ô nhập bằng `type` kèm `mark` của ô đó và `text`: công cụ tự bấm vào ô, xóa chữ cũ rồi gõ. Điền xong nhìn lại từng ô xem đúng chữ chưa. Muốn chọn một dòng trong bảng thì bấm một ô bất kỳ của đúng dòng đó. Nếu số che mất chữ, xem ảnh gốc `/tmp/.screen/latest.png` bằng `view_image`. Chỉ gộp nhiều thao tác khi chúng không làm đổi vị trí các ô. Đọc dòng báo màn hình có đổi hay không trước khi làm tiếp. Thao tác không sửa lại được (duyệt, từ chối, lưu): kiểm tra đúng dòng đang chọn trên ảnh rồi mới bấm, bấm xong nhìn lại trạng thái của dòng đó. Trước khi bấm nút ghi nhận (duyệt, từ chối, gửi, lưu), đọc giá trị đang hiện ở các ô chọn và ô nhập đi kèm nút đó; ô chọn thường có sẵn giá trị mặc định. Chưa đúng thì chọn lại, xem ảnh mới thấy đúng giá trị rồi mới bấm, không gộp hai việc này vào một lần gọi. Khi bấm nút đó, điền `commit`: chép giá trị đang hiện và giá trị cần có của từng ô đi kèm. Đã bấm rồi thì đổi ô chọn không làm thay đổi dữ liệu đã ghi; nếu lỡ ghi sai thì nói rõ trong `finish`. Không ghi kết quả đoán và không báo xong khi chưa thao tác được."

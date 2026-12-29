@@ -17,6 +17,8 @@ SAVED_IMAGE_CHARS = 1500
 # Dòng đầu của kết quả view_image; đường dẫn dùng để nhận ra ảnh khi bỏ khỏi hội thoại.
 IMAGE_LABEL = "Ảnh "
 SHELL_DIR = "/tmp/shell_out"
+# Dòng đầu kết quả của chia_doc và giao_viec có số tệp đã đọc và chỗ lưu bảng (subagent.RESULT_MARK).
+SUB_TABLE_PREFIX = ("[chia_doc]", "[giao_viec]")
 # Kết quả ngắn hơn mức này để nguyên: thay bằng đoạn trích cũng không ngắn đi.
 KEEP_SHELL_CHARS = 800
 _LINE_CHARS = 200
@@ -241,6 +243,8 @@ def compact_history(
             new = DOC_PLACEHOLDER
         elif isinstance(content, str) and _SHELL_RE.match(content):
             new = _shell_stub(content, saved.get(msg.get("tool_call_id")))
+        elif isinstance(content, str) and content.startswith(SUB_TABLE_PREFIX):
+            new = content.split("\n\n", 1)[0]  # giữ cả danh sách tệp chưa đọc
         elif isinstance(content, str) and names.get(id(msg)) != "screen" and (len(content) <= KEEP_SHELL_CHARS or content.startswith(RUT_GON)):
             continue
         else:

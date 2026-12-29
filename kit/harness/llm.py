@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import math
 import random
+import re
 import statistics
 import time
 from collections import deque
@@ -66,6 +67,23 @@ def retry_after(exc: Exception) -> float | None:
         return None
 
 
+_SECRET = re.compile(r"(?i)\b(?:sk|pk|key|bearer)[-_ ][\w.*-]{6,}|[0-9a-f]{24,}|[\w-]{40,}")
+
+
+def limit_reason(exc: Exception) -> dict[str, Any]:
+    """Lý do cổng ghi trong lỗi 429 (hết token hay hết lượt gọi) để đưa vào nhật ký; che chuỗi giống khóa API."""
+    try:
+        body, headers = exc.body, exc.response.headers
+        err = body.get("error", body) if isinstance(body, dict) else body
+        text = err.get("message") if isinstance(err, dict) else err
+        out: dict[str, Any] = {"ly_do": _SECRET.sub("***", " ".join(str(text or exc).split()))[:400]}
+        if limits := {k.lower(): _SECRET.sub("***", v)[:80] for k, v in headers.items() if "ratelimit" in k.lower() or k.lower() == "retry-after"}:
+            out["header"] = limits
+        return out
+    except Exception:
+        return {}  # chỉ để ghi nhật ký, không được làm hỏng lượt thử lại
+
+
 def retry_delay(exc: Exception, attempt: int) -> float:
     """Số giây chờ trước lần thử lại thứ `attempt` (tính từ 0)."""
     if isinstance(exc, openai.RateLimitError):
@@ -102,8 +120,8 @@ class ModelPool:
         # Lỗi cổng và lượt gửi trùng, ghi vào trajectory.json để biết vì sao chậm hoặc đổi model.
         self.log: list[dict[str, Any]] = []
 
-    def note(self, model: str, event: str) -> None:
-        self.log.append({"sec": round(time.monotonic() - self._started, 1), "model": model, "event": event})
+    def note(self, model: str, event: str, **more: Any) -> None:
+        self.log.append({"sec": round(time.monotonic() - self._started, 1), "model": model, "event": event, **more})
 
     async def send(self, client: AsyncOpenAI, model: str, *, deadline: float, **kwargs: Any) -> Any:
         """Gửi một lượt, giữ số lượt đồng thời trong hạn mức."""
@@ -116,7 +134,7 @@ class ModelPool:
                     model=model, timeout=max(0.1, min(REQUEST_TIMEOUT_SEC, deadline - started)), **kwargs
                 )
             except openai.APIError as exc:
-                self.note(model, str(getattr(exc, "status_code", None) or type(exc).__name__))
+                self.note(model, str(getattr(exc, "status_code", None) or type(exc).__name__), **(limit_reason(exc) if isinstance(exc, openai.RateLimitError) else {}))
                 raise
             self._latency.append(time.monotonic() - started)
             return response
@@ -212,6 +230,13 @@ async def _hedged(
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def thinking_args(model: str, effort: str = "medium") -> dict[str, Any]:
+    """Tham số bật suy luận: v-pro nhận `reasoning_effort`, v-flash và v-swift nhận `enable_thinking`."""
+    if model.rsplit("/", 1)[-1] == "v-pro":
+        return {"reasoning_effort": effort}
+    return {"extra_body": {"chat_template_kwargs": {"enable_thinking": True}}}
+
+
 async def create_completion(
     client: AsyncOpenAI,
     *,
@@ -223,8 +248,9 @@ async def create_completion(
     hedge_after: float = HEDGE_AFTER_SEC,
     temperature: float = 0.1,
     pool: ModelPool | None = None,
+    think_tokens: int = 8192,
 ) -> tuple[Any, str]:
-    """Gọi model tới khi có trả lời hoặc hết giờ; trả về (phản hồi, model đã trả lời)."""
+    """Gọi model tới khi có trả lời hoặc hết giờ; trả về (phản hồi, model đã trả lời). `think_tokens`: giới hạn câu trả lời khi v-flash suy luận."""
     pool = pool or ModelPool([model])
     attempt = server_errors = 0
     compactions = 0
@@ -251,9 +277,9 @@ async def create_completion(
                 tools=tools,
                 tool_choice="auto",
                 temperature=temperature,
-                max_tokens=8192,
+                max_tokens=think_tokens if thinking and used.endswith("v-flash") else 8192,
                 stream=False,
-                **({"extra_body": {"chat_template_kwargs": {"enable_thinking": True}}} if thinking else {}),
+                **(thinking_args(used) if thinking else {}),
             ), pool.hedge_after(hedge_after), deadline=deadline, allowed=may_hedge)
             pool.succeeded(used)
             return response, used
