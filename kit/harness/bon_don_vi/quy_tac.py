@@ -140,7 +140,7 @@ Code gọn, ghi chú ngắn, không viết lời suy nghĩ. Chỉ trả về m�
 {khung}"""
 KHUNG = """
 ## Bảng nghĩa phải điền
-Script PHẢI bắt đầu bằng các dict dưới đây, chép đủ mọi khóa. Đọc nghĩa cả câu của từng khóa rồi điền tên nhóm mà quy định chia (tự đặt tên nhóm); cột nào không ảnh hưởng tới kết quả thì bỏ dict đó. Trong script chỉ tra dict để quyết định, không tìm từ khóa trong chữ.
+Script PHẢI bắt đầu bằng các dict dưới đây, chép đủ mọi khóa. Đọc nghĩa cả câu của từng khóa rồi điền tên nhóm mà quy định chia (tự đặt tên nhóm); cột nào không ảnh hưởng tới kết quả thì bỏ dict đó. Khóa đã bỏ khoảng trắng hai đầu nên tra bằng `str(x).strip()`. Trong script chỉ tra dict để quyết định, không tìm từ khóa trong chữ.
 ```python
 {khung}
 ```"""
