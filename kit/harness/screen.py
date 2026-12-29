@@ -86,6 +86,29 @@ _HTTP_KEY_MAP: dict[str, str] = {
 _HTTP_CLOSE_KEYS = {"ctrl+w", "ctrl+shift+w", "ctrl+f4", "alt+f4", "ctrl+q", "ctrl+shift+q"}
 
 
+SCREEN_READ_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "screen_read",
+        "description": (
+            "Mở và đọc hết nhiều trang trong MỘT lần gọi: code lần lượt bấm từng ô số, cuộn tới cuối, chép chữ rồi quay lại danh sách. Dùng thay cho tự bấm và cuộn từng trang bằng `screen`. "
+            "Ví dụ có 3 đơn cần xét: gọi một lần với ô số của cả 3 đơn và của từng khách trong 3 đơn đó. Chữ đọc được giữ lại tới cuối bài."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "marks": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "description": "Ô số của mọi LIÊN KẾT mở trang hoặc tệp cần đọc, theo ảnh mới nhất, tối đa 12. [] là đọc trọn trang đang hiện. Không đưa nút làm thay đổi dữ liệu.",
+                }
+            },
+            "required": ["marks"],
+        },
+    },
+}
+
+
 def screen_tool(http: bool = False) -> dict[str, Any]:
     """Tạo schema công cụ `screen` theo màn hình HTTP (1280x720) hoặc X11 (1280x800)."""
     h = HTTP_HEIGHT if http else SCREEN_HEIGHT
@@ -97,16 +120,6 @@ def screen_tool(http: bool = False) -> dict[str, Any]:
         if http
         else "Phím xdotool như ctrl+a, Tab, Return, Enter, Esc, PageDown (cho key)."
     )
-    doc = {
-        "read": {
-            "type": ["array", "null"],
-            "items": {"type": "integer"},
-            "description": (
-                "Đọc cả loạt trong MỘT lần gọi, thay cho tự cuộn và tự mở từng trang. [] là đọc trang đang hiện từ đầu tới cuối; [12, 15, 18] là lần lượt bấm từng ô số đó, đọc hết trang mở ra rồi quay lại. "
-                "Chữ đọc được giữ lại tới cuối bài. Chỉ đưa số của LIÊN KẾT mở trang hoặc tệp, không đưa nút làm thay đổi dữ liệu. Dùng thì để `actions` là []; không dùng thì null."
-            ),
-        }
-    } if http else {}
     return {
         "type": "function",
         "function": {
@@ -119,7 +132,6 @@ def screen_tool(http: bool = False) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    **doc,
                     "commit": {
                         "type": ["object", "null"],
                         "description": (
@@ -383,6 +395,8 @@ class ScreenState:
     # Memory của bài màn hình: chữ các trang đã đọc (screen_doc.py) và sổ các lần bấm nút ghi nhận.
     da_doc: dict[str, str] = field(default_factory=dict)
     lan_doc: int = 0
+    trang_da_doc: set[str] = field(default_factory=set)  # dấu của màn hình lúc đọc trọn trang
+    dang_cuon: bool = False
     so: list[dict[str, Any]] = field(default_factory=list)
 
     @property
@@ -877,16 +891,51 @@ async def _read_pages(read: list[int], environment: BaseEnvironment, deadline: f
             return health_err, False
         state.checked = True
     if not state.browser:
-        return "Error (screen): `read` chỉ dùng khi trình duyệt đang ở trên cùng; xem bằng `actions`.", False
+        return "Error (screen_read): chỉ dùng khi trình duyệt đang ở trên cùng; xem bằng `actions`.", False
     report = await doc(read, environment, deadline, state, **vision)
     # Đánh số lại màn hình hiện tại để bấm tiếp được ngay.
-    out, _ = await run_screen({"actions": []}, environment, deadline, state)
+    out, _ = await _run_screen({"actions": []}, environment, deadline, state)
     if isinstance(out, str):
         return f"{report}\n{out}", False
     return [{"type": "text", "text": f"{report}\nẢnh dưới là màn hình hiện tại, có đánh số."}, *out[1:]], False
 
 
+NHAC_DOC = "\nCòn nhiều mục phải xem thì gọi `screen_read` một lần với ô số của tất cả các mục đó; `screen_read` với [] là đọc trọn trang này. Đừng tự mở và cuộn từng trang để đọc."
+
+
 async def run_screen(
+    args: dict[str, Any], environment: BaseEnvironment, deadline: float, state: ScreenState, vision: dict[str, Any] | None = None
+) -> tuple[str | list[dict[str, Any]], bool]:
+    """Chạy một lần gọi `screen`. Màn hình HTTP: lần xem đầu tiên thì đọc luôn trang đang mở; lần bấm hay cuộn để xem thì nhắc có `screen_read`."""
+    dau_tien = not state.checked
+    da_doc = ""
+    acts = args.get("actions")
+    chi_cuon = isinstance(acts, list) and bool(acts) and all(isinstance(a, dict) and a.get("type") == "scroll" and _is_int(a.get("amount")) and a["amount"] > 0 for a in acts)
+    if chi_cuon and state.http and vision and state.browser and state.checked and not state.dang_cuon and state.signature not in state.trang_da_doc:
+        # Cuộn để đọc thì đọc trọn trang luôn một lần: từng nấc cuộn là từng lượt gọi, mà ảnh cũ lại bị bỏ.
+        state.trang_da_doc.add(state.signature or "")
+        try:
+            from .screen_doc import doc
+            da_doc = await doc([], environment, deadline, state, **vision) + "\n"
+        except Exception:
+            da_doc = ""
+    if acts:
+        state.dang_cuon = chi_cuon
+    kq, co = await _run_screen(args, environment, deadline, state, vision)
+    if not (state.http and vision and state.browser and isinstance(kq, list)) or isinstance(args.get("read"), list):
+        return kq, co
+    if dau_tien and not args.get("actions"):
+        state.trang_da_doc.add(state.signature or "")
+        try:
+            return await _read_pages([], environment, deadline, state, vision)
+        except Exception:
+            return kq, co
+    if args.get("actions") and not isinstance(args.get("commit"), dict):
+        kq = [{"type": "text", "text": da_doc + kq[0]["text"] + NHAC_DOC}, *kq[1:]]
+    return kq, co
+
+
+async def _run_screen(
     args: dict[str, Any], environment: BaseEnvironment, deadline: float, state: ScreenState, vision: dict[str, Any] | None = None
 ) -> tuple[str | list[dict[str, Any]], bool]:
     """Validate, verify display once, run a batch of screen actions, and return annotated PNG."""

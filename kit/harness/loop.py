@@ -15,7 +15,7 @@ from .documents import save_expiring_images
 from .errors import ErrorTracker
 from .llm import HEDGE_AFTER_SEC, SCREEN_HEDGE_AFTER_SEC, ModelPool, create_completion
 from .prompts import MISSING_OUTPUT, NOTE_REMINDER, NUDGE_CUT_TEXT, NUDGE_NO_TOOL, SCREEN_FINISH_CHECK, SCREEN_HTTP_PROMPT, SCREEN_PROMPT, SCREEN_WRAP_UP, SYSTEM_PROMPT, WRAP_UP_PROMPT
-from .screen import ScreenState, screen_tool
+from .screen import SCREEN_READ_TOOL, ScreenState, screen_tool
 from .skills import prepare
 from .screen_doc import phan_memory, so_voi_ket_qua
 from .tools import KEEP_FILE_IMAGES, KEEP_SCREEN_IMAGES, TOOLS, execute_tool, is_progress
@@ -125,7 +125,7 @@ async def run_loop(
     has_http = "gui.local" in instruction or ".gui_token" in instruction
     has_screen = has_http or "DISPLAY=:" in instruction or "xdotool" in instruction
     base_system = f"{SYSTEM_PROMPT}{SCREEN_HTTP_PROMPT if has_http else SCREEN_PROMPT}" if has_screen else SYSTEM_PROMPT
-    tools = [*TOOLS, screen_tool(has_http)] if has_screen else TOOLS
+    tools = [*TOOLS, screen_tool(has_http), *([SCREEN_READ_TOOL] if has_http else [])] if has_screen else TOOLS
     screen_state = ScreenState(http=has_http) if has_screen else None
     # v-flash chọn số trên ảnh đúng hơn v-swift; read_document vẫn chép chữ bằng `model`.
     chat_model = screen_model if has_screen and screen_model else model
@@ -160,6 +160,19 @@ async def run_loop(
         )
         base_system += skills
         messages[0]["content"] = base_system
+        if screen_state is not None:
+            # Lượt xem đầu bài nào cũng như nhau nên code tự làm, đỡ một hai lượt gọi model.
+            output, _ = await execute_tool(
+                "screen", '{"actions": []}', environment, deadline, client=client, model=scan_model or model, trajectory=trajectory,
+                doc_cache=doc_cache, doc_counts=doc_counts, notes=notes, screen_state=screen_state, pool=pool,
+            )
+            if isinstance(output, list):
+                messages += [
+                    {"role": "assistant", "content": "", "tool_calls": [{"id": "xem_dau", "type": "function", "function": {"name": "screen", "arguments": '{"actions": []}'}}]},
+                    {"role": "tool", "tool_call_id": "xem_dau", "content": output},
+                ]
+                if prev_doc := phan_memory(screen_state):
+                    messages[0]["content"] = base_system + prev_doc
         for step in range(1, MAX_MODEL_CALLS + 1):
             elapsed = time.monotonic() - started
             if elapsed >= STOP_NEW_CALLS_AT_SEC:

@@ -377,6 +377,8 @@ async def execute_tool(
             )
         if name == "note":
             return _note(args, notes if notes is not None else [])
+        if name == "screen_read" and screen_state is not None and screen_state.http:
+            name, args = "screen", {"actions": [], "read": args.get("marks") or []}
         if name == "screen" and screen_state is not None:
             from .screen import run_screen
 

@@ -164,7 +164,9 @@ class ModelPool:
         now = time.monotonic()
         if isinstance(exc, openai.RateLimitError) and now >= self._shared_until and any(self._rest_until.get(m, 0.0) <= now for m in self.models):
             return 0.0
-        return retry_delay(exc, attempt)
+        cho = retry_delay(exc, attempt)
+        # Hạn mức mở lại đúng đầu phút đồng hồ: gọi ngay lúc đó, chậm vài giây là phần còn lại đã có người dùng.
+        return min(cho, 60.4 - time.time() % 60) if isinstance(exc, openai.RateLimitError) else cho
 
     def succeeded(self, model: str) -> None:
         self._failures.pop(model, None)

@@ -52,6 +52,41 @@ def _resp(calls: list[tuple[str, str, str]]):
     )
 
 
+def test_cuon_la_doc_tron():
+    from harness import screen, screen_doc
+
+    lan: list[list[int]] = []
+
+    async def doc_gia(marks, env, deadline, state, **kw):
+        lan.append(marks)
+        return "Đã đọc"
+
+    async def chay_gia(args, env, deadline, state, vision=None):
+        return [{"type": "text", "text": "ok"}, {"type": "image_url", "image_url": {"url": ""}}], False
+
+    cu = screen_doc.doc, screen._run_screen
+    screen_doc.doc, screen._run_screen = doc_gia, chay_gia
+    try:
+        st = ScreenState(http=True, checked=True, signature="a")
+        cuon = {"actions": [{"type": "scroll", "amount": 5}]}
+        goi = lambda a: asyncio.run(run_screen(a, FakeEnv(), DEADLINE, st, {"client": None}))[0][0]["text"]
+        assert goi(cuon).startswith("Đã đọc") and lan == [[]]
+        st.signature = "b"
+        assert goi(cuon).startswith("ok") and len(lan) == 1  # vẫn đang cuộn trang đó
+        goi({"actions": [{"type": "click", "mark": 1}]})
+        st.signature = "a"
+        goi(cuon)
+        assert len(lan) == 1  # quay lại đúng trang đã đọc
+        goi({"actions": [{"type": "click", "mark": 1}]})
+        st.signature = "c"
+        goi({"actions": [{"type": "scroll", "amount": -5}]})
+        assert len(lan) == 1  # cuộn lên không phải để đọc
+        goi(cuon)
+        assert len(lan) == 2
+    finally:
+        screen_doc.doc, screen._run_screen = cu
+
+
 def test_json_enums():
     from harness import verify
 
