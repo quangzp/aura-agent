@@ -514,6 +514,8 @@ def _validate_actions(
                 atype = "type"
             elif given in ({"mark"}, {"x", "y"}):
                 atype = "click"
+        if atype in ("click", "text") and isinstance(item.get("text"), str):
+            atype = "type"  # bấm vào ô kèm chữ cần gõ
         if not isinstance(atype, str) or atype not in _ACTION_ALLOWED:
             return None, f"Error (screen): hành động {idx} có `type` không hợp lệ. `type` chỉ nhận: {', '.join(_ACTION_ALLOWED)}. Muốn gõ chữ vào ô số 5: {{\"type\": \"type\", \"mark\": 5, \"text\": \"chữ cần gõ\"}}."
         if bad_t := sorted({k for k, v in item.items() if v is not None} - _ACTION_ALLOWED[atype]):
@@ -917,6 +919,8 @@ async def run_screen(
         try:
             from .screen_doc import doc
             da_doc = await doc([], environment, deadline, state, **vision) + "\n"
+            if da_doc.startswith("Error"):
+                da_doc = ""
         except Exception:
             da_doc = ""
     if acts:
