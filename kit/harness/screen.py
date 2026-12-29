@@ -141,6 +141,7 @@ def screen_tool(http: bool = False) -> dict[str, Any]:
                         "properties": {
                             "item": {"type": "string", "description": "Mã của mục sắp được ghi nhận (số phiếu, số đơn, mã khách...), chép đúng từ ảnh."},
                             "button": {"type": "string", "description": "Chữ trên nút sắp bấm."},
+                            "rule": {"type": "string", "description": "Câu trong đề hoặc quy chế cho phép làm đúng việc này với đúng mục này."},
                             "fields": {
                                 "type": "array",
                                 "description": "Các ô đi kèm nút, kể cả ô chọn đang để giá trị có sẵn; [] nếu không có ô nào.",
@@ -355,15 +356,19 @@ do_http() {
 
 # Gõ vào nút là bấm nút đó: lệch một số là gửi đi biểu mẫu còn trống. Ô nhập có nền trắng hoặc nhạt có màu, còn nút có nền xám hoặc màu đậm.
 _LA_NUT_FN = r"""
-khong_la_nut() {
-  local idx="$1" m
-  m=$(convert "$D/before.png" -crop "$2" +repage -depth 8 -colorspace sRGB -format '%c' histogram:info: 2>/dev/null | sort -rn | head -1 | grep -oE '#[0-9A-Fa-f]{6}' | head -1)
-  [ -n "$m" ] || return 0
-  if python3 -c 'import sys
+mau() { convert "$D/before.png" -crop "$1" +repage -depth 8 -colorspace sRGB -format '%c' histogram:info: 2>/dev/null | sort -rn | head -1 | grep -oE '#[0-9A-Fa-f]{6}' | head -1; }
+nen_nut() { python3 -c 'import sys
 h=sys.argv[1]; r,g,b=(int(h[i:i+2],16) for i in (1,3,5)); lon,nho=max(r,g,b),min(r,g,b)
-sys.exit(0 if (lon-nho<=6 and lon<246) or (r*299+g*587+b*114)/1000<165 else 1)' "$m"; then
-    printf '__SCR__\t%s\tERR\t1\tCHƯA làm thao tác nào trong lần gọi này: chỗ định gõ là một nút hoặc ô bị khóa, không phải ô nhập. Xem lại số trên ảnh mới. Nếu chắc đó là ô nhập thì dùng x, y thay cho mark.\n' "$idx"; return 1
-  fi
+sys.exit(0 if (lon-nho<=6 and lon<246) or (r*299+g*587+b*114)/1000<165 else 1)' "$1"; }
+khong_la_nut() {
+  local m; m=$(mau "$2"); [ -n "$m" ] && nen_nut "$m" || return 0
+  printf '__SCR__\t%s\tERR\t1\tCHƯA làm thao tác nào trong lần gọi này: chỗ định gõ là một nút hoặc ô bị khóa, không phải ô nhập. Xem lại số trên ảnh mới. Nếu chắc đó là ô nhập thì dùng x, y thay cho mark.\n' "$1"; return 1
+}
+# Nền khác hẳn dải ngay phía trên mới là nút; mục trên thanh menu thì nền liền với xung quanh.
+chua_khai_nut() {
+  local m n; m=$(mau "$2"); [ -n "$m" ] && nen_nut "$m" || return 0
+  n=$(mau "$3"); [ "$m" != "$n" ] || return 0
+  printf '__SCR__\t%s\tERR\t1\t__NUT__\n' "$1"; return 1
 }
 """.strip()
 
@@ -411,6 +416,7 @@ class ScreenState:
     lan_doc: int = 0
     trang_da_doc: set[str] = field(default_factory=set)  # dấu của màn hình lúc đọc trọn trang
     dang_cuon: bool = False
+    da_nhac_nut: set[tuple[int, int, str | None]] = field(default_factory=set)
     so: list[dict[str, Any]] = field(default_factory=list)
 
     @property
@@ -663,6 +669,9 @@ def _build_batch_script(actions: list[dict[str, Any]], *, http: bool = False) ->
     fn = _HTTP_FN if http else _XDO_FN
     steps = "\n".join(f"  {_action_cmd(i, act, http=http)}" for i, act in enumerate(actions, 1))
     kiem = "".join(f"  khong_la_nut {i} {w}x{h}+{x}+{y} || return 1\n" for i, act in enumerate(actions, 1) if http and act.get("hop") for x, y, w, h in [act["hop"]])
+    kiem += "".join(
+        f"  chua_khai_nut {i} {w}x{h}+{x}+{y} {w}x2+{x}+{max(0, y - 7)} || return 1\n" for i, act in enumerate(actions, 1) if http and act.get("hop_bam") for x, y, w, h in [act["hop_bam"]]
+    )
     return (
         f"{grab_hdr}\n"
         f"{_SHARED_BATCH}\n"
@@ -724,6 +733,10 @@ def _parse_batch_output(stdout: str, actions: list[dict[str, Any]], state: Scree
         elif kind == "ERR":
             code = parts[3] if len(parts) > 3 else "1"
             stderr = parts[4].strip() if len(parts) > 4 else ""
+            if stderr == "__NUT__":
+                state.da_nhac_nut.add((act["x"], act["y"], state.signature))
+                lines.append(CHUA_KHAI_NUT.format(detail=detail))
+                continue
             lines.append(f"{idx}. {act['type']} {detail}: LỖI (exit {code})" + (f" {stderr}" if stderr else ""))
     return lines, None
 
@@ -918,6 +931,11 @@ async def _read_pages(read: list[int], environment: BaseEnvironment, deadline: f
     return [{"type": "text", "text": f"{report}\nẢnh dưới là màn hình hiện tại, có đánh số."}, *out[1:]], False
 
 
+CHUA_KHAI_NUT = (
+    "CHƯA bấm {detail} và chưa làm thao tác nào trong lần gọi này: đó là một nút mà `commit` để trống. "
+    "Nút ghi nhận (duyệt, từ chối, đóng, gửi, lưu, xác nhận) thì gọi lại kèm `commit`, trong đó `rule` chép câu của đề hoặc quy chế cho phép làm đúng việc này với đúng mục này; "
+    "không có câu nào cho phép, hoặc có câu cấm, thì đừng bấm. Nút chỉ để xem, lọc, mở trang thì gọi lại y như cũ."
+)
 NHAC_DOC = "\nCòn nhiều mục phải xem thì gọi `screen_read` một lần với ô số của tất cả các mục đó; `screen_read` với [] là đọc trọn trang này. Đừng tự mở và cuộn từng trang để đọc."
 
 
@@ -985,7 +1003,10 @@ async def _run_screen(
     if (timeout := _exec_timeout(BATCH_TIMEOUT_SEC, deadline)) is None:
         return "Error (screen): đã hết thời gian thực hiện.", False
     exec_actions = [] if refusal is not None else actions
-    for act in exec_actions if state.http else []:
+    khai = isinstance(args.get("commit"), dict) or (isinstance(args.get("commit"), str) and args["commit"].lstrip().startswith("{"))
+    for act in exec_actions if state.http and state.browser else []:
+        if act["type"] == "click" and not khai and (act["x"], act["y"], state.signature) not in state.da_nhac_nut:
+            act["hop_bam"] = next((b for n, b in state.boxes.items() if state.marks.get(n) == (act["x"], act["y"])), None)
         if act["type"] == "type" and act["x"] is not None:
             act["hop"] = next((b for n, b in state.boxes.items() if state.marks.get(n) == (act["x"], act["y"])), None)
     res = await environment.exec(f"bash -c {shlex.quote(_build_batch_script(exec_actions, http=state.http))}", timeout_sec=timeout)

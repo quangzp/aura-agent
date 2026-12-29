@@ -52,6 +52,27 @@ def _resp(calls: list[tuple[str, str, str]]):
     )
 
 
+def test_nut_phai_khai():
+    from harness.screen import _parse_batch_output
+
+    st = ScreenState(http=True, checked=True, signature="a", marks={7: (50, 60)}, boxes={7: (30, 50, 40, 20)})
+    env = FakeEnv()
+    bam = {"actions": [{"type": "click", "mark": 7}]}
+    script = lambda: shlex.split(env.commands[-1])[2]
+    asyncio.run(run_screen(bam, env, DEADLINE, st))
+    assert "chua_khai_nut 1 40x20+30+50 40x2+30+43" in script()
+    act = {"type": "click", "x": 50, "y": 60}
+    lines, _ = _parse_batch_output("__SCR__\t1\tERR\t1\t__NUT__\n", [act], st)
+    assert "CHƯA bấm" in lines[0]
+    # Đã nhắc rồi, hoặc đã khai `commit`, thì cho bấm.
+    for them in ({}, {"commit": {"item": "A", "button": "Đóng", "fields": []}}):
+        st.marks, st.boxes, st.signature = {7: (50, 60)}, {7: (30, 50, 40, 20)}, "a"
+        if them:
+            st.da_nhac_nut.clear()
+        asyncio.run(run_screen({**bam, **them}, env, DEADLINE, st))
+        assert "chua_khai_nut 1 " not in script()
+
+
 def test_cuon_la_doc_tron():
     from harness import screen, screen_doc
 

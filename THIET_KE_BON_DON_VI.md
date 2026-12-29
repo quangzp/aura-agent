@@ -264,7 +264,7 @@ Bước quyết định ra hai phần: `viec` (từng thao tác) và `ket_luan` 
 Bước thao tác báo xong thì code đối chiếu, không hỏi model "đã làm chưa":
 
 - **Bài web:** tải lại phần mềm, so với bản tải lúc đầu bài. Phiếu bị từ chối và thư báo từ chối là hai việc, phải thấy hai dấu vết. Đủ hết và tệp đúng kết luận thì nhận luôn; thiếu thì đưa đúng danh sách còn thiếu để làm nốt.
-- **Bài màn hình:** mỗi lần bấm nút ghi nhận, model khai mã mục và giá trị, thành một sổ thao tác. Trước khi kết thúc, code so sổ với mã trong tệp nộp.
+- **Bài màn hình:** mỗi lần bấm nút ghi nhận, model khai mã mục và giá trị, thành một sổ thao tác. Trước khi kết thúc, code so sổ với mã trong tệp nộp. Bấm nút mà không khai thì code giữ lại một lần, bắt chỉ ra câu trong đề cho phép việc đó.
 
 ## 7. Đơn vị suy luận
 
