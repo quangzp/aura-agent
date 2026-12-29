@@ -331,4 +331,10 @@ assert "'DOI_MOI'" in v('a = x["Loại"] == "SUA_CHUA" and x["TT"] == "Đã duy�
 assert "gần nhất: ['Đã duyệt']" in v('a = x["Loại"] in ("SUA_CHUA", "DOI_MOI") and x["TT"] == "Đã Duyệt"')[0]
 assert v('a = x["Loại"] in ("SUA_CHUA", "DOI_MOI") and x["TT"] == "Đã duyệt"\nk = "HET_HAN"\nb = k == "HET_HAN"') == [] == v("a = (")
 
+# Dòng đã gán mã kết luận mà hàm quyết nhảy qua.
+import ap_bang_xet as ax
+b = [{"sku": "SP01", "ly_do": "NGUNG_KINH_DOANH"}, {"sku": "SP02", "ly_do": None}, {"sku": "SP03", "ly_do": "NOI_BO"}]
+assert "SP01 (NGUNG_KINH_DOANH)" in ax.dong_roi(b, {"giu": ["SP02"]}, "ghi mã NGUNG_KINH_DOANH")[0] and "SP03" not in ax.dong_roi(b, {}, "ghi mã NGUNG_KINH_DOANH")[0]
+assert ax.dong_roi(b, {"giu": [{"m": "SP01"}]}, "NGUNG_KINH_DOANH") == [] == ax.dong_roi([{"a": 1}], {}, "")
+
 print("ok")

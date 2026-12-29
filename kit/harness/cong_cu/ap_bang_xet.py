@@ -65,6 +65,20 @@ def viec_sot(kq):
     return [f"có kết luận cho {', '.join(sot[:12])} nhưng `viec` không có thao tác nào cho các mục này; đề có bắt duyệt, từ chối, đóng, gửi gì cho chúng không?"] if sot else []
 
 
+MA_LY_DO = re.compile(r"[A-Z]{2,}(?:_[A-Z0-9]+)+")
+
+
+def dong_roi(bang, kq, quy_dinh):
+    """Dòng đã được gán một mã kết luận có trong quy định mà không có mặt ở đâu trong kết quả: hàm quyết nhảy qua nó không báo."""
+    cot = [c for c in bang[0] if len({str(d.get(c)) for d in bang}) == len(bang) and all(isinstance(d.get(c), str) and re.search(r"\d", d[c]) for d in bang)]
+    chu, roi = json.dumps(kq, ensure_ascii=False, default=str), []
+    for d in bang if cot else []:
+        ma = [v for v in d.values() if isinstance(v, str) and MA_LY_DO.fullmatch(v) and v in quy_dinh]
+        if ma and not any(d[c] in chu for c in cot):
+            roi.append(f"{d[cot[0]]} ({', '.join(dict.fromkeys(ma))})")
+    return [f"bảng xét đã gán mã cho {len(roi)} dòng nhưng kết quả không nhắc tới: {'; '.join(roi[:12])}. Đề có đòi ghi các mục này kèm mã đó không?"] if roi else []
+
+
 def cot_trong(bang):
     """Cột không có giá trị ở dòng nào: thường là tra sai tên cột hoặc tách chữ hụt, chứ không phải dữ liệu trống thật."""
     trong = [c for c in bang[0] if all(d.get(c) in (None, "", [], {}, ()) for d in bang)] if len(bang) > 1 else []
@@ -88,7 +102,7 @@ def main():
         m = runpy.run_path(a[0], init_globals=CO_SAN, run_name="bang_xet")
         vao = DuLieu(copy.deepcopy(dl))
         bang = m["lap_bang"](vao)
-        khong_dung = m.get("KHONG_DUNG") or {}
+        khong_dung, luat = m.get("KHONG_DUNG") or {}, doc_quy_dinh(a[1])
         loi = []
         if not isinstance(bang, list) or not bang or not all(isinstance(d, dict) for d in bang):
             loi = ["`lap_bang` phải trả về một list các dict, không rỗng: mỗi đối tượng phải xét là một dòng"]
@@ -102,7 +116,7 @@ def main():
             print("Kết quả:")
             loi += ghi(kq := m["quyet"](bang), tep)
             kq = kq.get(tep[0], kq) if isinstance(kq, dict) else kq
-            for x in cot_trong(bang) + viec_trong(kq) + viec_sot(kq) + chua_dung(vao, script, chung_tu, khong_dung) + ve_sot(dl, script, doc_quy_dinh(a[1])) if not loi else []:
+            for x in cot_trong(bang) + viec_trong(kq) + viec_sot(kq) + chua_dung(vao, script, chung_tu, khong_dung) + dong_roi(bang, kq, luat) + ve_sot(dl, script, luat) if not loi else []:
                 print(XEM + x)
     except Exception:
         loi = ["script lỗi:\n" + "\n".join(traceback.format_exc().strip().splitlines()[-6:])]

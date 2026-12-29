@@ -133,6 +133,7 @@ Trước khối code, với MỖI chỗ ở trên viết đúng một dòng: ch�
 - Nguồn chưa dùng: xem nó có dữ kiện nào mà các nguồn đã dùng chưa có. Chỉ ghi lại cùng những sự việc đó (cùng mã, khác tên cột) thì giữ, khai vào KHONG_DUNG, đừng cộng thêm. Có mục mới thì gộp theo mã, không cộng thẳng.
 - Giá trị quy định có nhắc mà script không xét riêng: tìm vế nhắc tới nó, kể cả phần trong ngoặc và phần "trừ", "riêng", rồi thêm vế đó. Thật sự không ảnh hưởng thì giữ.
 - So bằng với chữ không có trong dữ liệu: sửa theo đúng giá trị thật.
+- Dòng đã gán mã mà kết quả không nhắc tới: đề đòi ghi mã đó thì phải đưa mục ấy vào kết quả; không phải thao tác gì với nó không có nghĩa là không báo cáo nó.
 - Cột trống ở mọi dòng: tìm chỗ tra sai mà sửa.
 - Việc thiếu thông tin thì sửa cho đủ.
 - Nhóm mục bị loại: tìm vế quy định loại nó, đọc xem vế đó nói cho MỌI kết quả hay chỉ cho một loại kết quả. Chỉ một loại thì vẫn ghi vào sổ, thêm cột, và chỉ lọc ở đúng kết quả đó.
