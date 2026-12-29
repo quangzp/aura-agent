@@ -226,6 +226,7 @@ for i, n in enumerate(n for n in hop.nguon.values() if n.loai == "văn bản" an
 nhac = asyncio.run(q.nhac_tep(hop, "đề", [RA], MayTep(), time.monotonic() + 60))
 assert nhac.count('    {"tep": "thu_') == 5, nhac
 du = "NGHIA_1 = {'a': 'x', 'b': 'y'}\nSU_VIEC = [" + ", ".join(f'{{"tep": "thu_{i}.txt"}}' for i in range(5)) + "]\nprint(NGHIA_1, SU_VIEC)\n"
+assert q.chua_ten("%_phat = 0.1\ny = 2 * %_phat\n") == "pt_phat = 0.1\ny = 2 * pt_phat\n" and q.chua_ten("a = b %_c\n") == "a = b %_c\n"
 assert q.soat_khung(nhac, du) == []
 assert "'b'" in q.soat_khung(nhac, du.replace("'y'", "''"))[0]
 assert "thu_3" in q.soat_khung(nhac, du.replace("thu_3", "thu_0"))[0]

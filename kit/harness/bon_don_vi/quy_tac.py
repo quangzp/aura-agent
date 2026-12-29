@@ -129,7 +129,8 @@ LOI_NHAC_TEP = """Viết MỘT script Python hoàn chỉnh làm trọn công vi�
 - Chữ gõ tay thì xét theo nghĩa cả câu, không dò từ khóa. Gặp giá trị ngoài dự liệu thì raise, đừng bỏ qua.
 - Sửa một bảng tính có sẵn thì giữ nguyên mọi sheet và ô khác: dùng `sua_xlsx`, vì `ghi_xlsx` tạo tệp mới chỉ có một sheet. Số thì ghi kiểu số, không ghi thành chữ.
 - Tên biến chỉ gồm chữ, số, gạch dưới (không có %). Định nghĩa hàm trước khi gọi. Cuối cùng in: số dòng đã đọc, số dòng bị loại theo từng lý do, và kết quả đã ghi.
-Code gọn, ghi chú ngắn, không viết lời suy nghĩ. Chỉ trả về một khối ```python.
+- Quy định nêu công thức thì code đúng công thức ấy, đừng suy ra công thức khác từ lời giải thích đi kèm. Mã, tên ghi ra theo đúng dạng chuẩn đề nêu, không chép dạng gõ lệch.
+Trả lời gồm hai phần. Phần một: dàn ý tối đa 12 dòng ngắn, các bước theo đúng thứ tự làm, kèm công thức chép từ quy định và cách hiểu những câu dễ hiểu ngược. Phần hai: đúng một khối ```python làm theo dàn ý đó, code gọn, ghi chú ngắn, không cân nhắc hay đổi cách làm giữa chừng trong code.
 
 ## Đề bài
 {de}
@@ -371,6 +372,7 @@ async def lam(
         script = await viet(tin, client=client, pool=pool, model=model, trajectory=trajectory, deadline=deadline, goc_gio=goc_gio, kieu=kieu, cu="" if kieu == "tep" else truoc)
         if script is None:
             return duoc
+        script = chua_ten(script)
         ra, loi = await ap(script, tep, environment, deadline, kieu, chung_tu)
         if not loi and not viec_sau:
             loi += await verify.check(environment, dau_vao, de, deadline)
@@ -413,6 +415,22 @@ def soat_khung(nhac: str, script: str) -> list[str]:
     if thieu := [t for t in re.findall(r'^    {"tep": ("[^"]+")', nhac, re.M) if json.loads(t) not in script]:
         loi.append(f"SU_VIEC thiếu {', '.join(thieu)}.")
     return loi
+
+
+def chua_ten(script: str) -> str:
+    """Model hay viết biến "phần trăm phạt" thành `%_phat`: đổi tên lại nếu nhờ vậy mà script hết lỗi cú pháp."""
+    moi = re.sub(r"%_(?=\w)", "pt_", script)
+    if moi == script:
+        return script
+    try:
+        ast.parse(script)
+    except SyntaxError:
+        try:
+            ast.parse(moi)
+            return moi
+        except SyntaxError:
+            pass
+    return script
 
 
 async def ap(script: str, tep: list[str], environment: BaseEnvironment, deadline: float, kieu: str = "so", chung_tu: list[str] = ()) -> tuple[str, list[str]]:

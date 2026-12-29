@@ -134,6 +134,7 @@ def doc_xlsx(tep, sheet=None, vung=None, tieu_de=True):
                 continue
         if any(v is not None for v in gia_tri):
             ra.append(Dong({**dict(zip(ten, gia_tri)), "_dong": o[0].row}))
+            ra[-1].goc = {t: (c.coordinate, v) for t, c, v in zip(ten, o, gia_tri)}  # để sua_xlsx biết ô nào đã đổi
     return ra
 
 
@@ -329,13 +330,22 @@ def ghi_xlsx(tep, dong, cot, sheet="Sheet1"):
     print(f"đã ghi {tep}: {len(hang)} dòng")
 
 
-def sua_xlsx(nguon, dich, sheet, o):
-    """Chép `nguon` sang `dich`, chỉ đổi các ô trong `o`, ví dụ {"D5": 12, "D6": None}. Các ô khác giữ nguyên."""
+def sua_xlsx(nguon, dich, sheet, o, cot=None):
+    """Chép `nguon` sang `dich`, chỉ đổi các ô trong `o`, ví dụ {"D5": 12, "D6": None}. Các ô khác giữ nguyên.
+
+    `o` cũng có thể là list dòng của doc_xlsx đã sửa tại chỗ, kèm `cot` là các cột được ghi: chỉ ô có giá trị đổi mới ghi.
+    """
     import openpyxl
 
     with zipfile.ZipFile(nguon) as z:
         if mat := [n for n in z.namelist() if re.match(r"xl/(media|charts|drawings/drawing)", n)]:
             raise ValueError(f"tệp có ảnh hoặc biểu đồ, lưu bằng openpyxl sẽ mất: {mat[:3]}")
+    if not isinstance(o, dict):
+        if not cot or not all(hasattr(d, "goc") for d in o):
+            raise ValueError("đưa list dòng thì phải là chính các dòng doc_xlsx trả về và nêu cot=[các cột được ghi]")
+        o = {d.goc[t][0]: d[t] for d in o for t in cot if d[t] != d.goc[t][1]}
+    if not o:
+        raise ValueError("không có ô nào thay đổi. Dòng đã sửa tại chỗ thì đừng so với chính nó: đưa thẳng list dòng và cot= cho sua_xlsx")
     _cho_ghi(dich)
     wb = openpyxl.load_workbook(nguon)
     for ten, v in o.items():

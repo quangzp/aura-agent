@@ -111,7 +111,7 @@ Chỉ làm việc cơ học và không đoán: giá trị không rõ thì ValueE
 - doi_thang(x) -> chữ "YYYY-MM" từ 3/2026, T03/2026, Tháng 3/2026, tháng 3 năm 2026, ô ngày. So tháng trước sau thì phải đổi rồi mới so: chữ "09/2026" lại lớn hơn "02/2027".
 - doi_tien(x) -> int từ "1.250.000 đ", "1,250,000" hoặc số; ô trống, None, "-" thì ValueError nên phải xét trước. lam_tron(x, don_vi, kieu="gan" | "len" | "xuong") -> int: gần nhất, nửa thì lên | làm tròn lên | làm tròn xuống; chọn đúng kiểu quy định viết, chỉ được bỏ kieu khi làm tròn gần nhất tới 1 đồng.
 - ghi_csv(tệp, list dict, cot=[...], tieu_de=True), ghi_xlsx(tệp, list dict, cot=[...], sheet=...), ghi_json(tệp, dữ liệu): tự tạo thư mục, chỉ lấy các cột nêu tên.
-- sua_xlsx(nguồn, đích, sheet, {"D5": 12}): chép tệp và chỉ đổi các ô đó."""
+- sua_xlsx(nguồn, đích, sheet, {"D5": 12}): chép tệp và chỉ đổi các ô đó. Hoặc sua_xlsx(nguồn, đích, sheet, dong, cot=["Điểm", "Xếp loại"]): `dong` là list dòng của doc_xlsx đã sửa tại chỗ, hàm tự tìm ô đã đổi trong các cột ấy."""
 # Chỉ đưa thêm khi bài có phần mềm web.
 THU_VIEN_WEB = """
 - doc_trang(url, het=False) -> dict: tải một trang hay API web (GET, tự gửi cookie), không cần tự tách HTML. `bang`: mọi bảng của trang, mỗi bảng là list dict theo tiêu đề cột, ô trống là "" (tiêu đề không dùng được thì list list); `chu`: list dòng chữ ngoài bảng; `link`: list (chữ, địa chỉ đầy đủ); `json`: dữ liệu nếu trang trả JSON; `tep`: nơi lưu nếu là PDF, ảnh. het=True: nối đủ các trang của bảng phân trang. Cần nhiều trang chi tiết thì `doc_nhieu_trang(list địa chỉ)` -> list dict cùng thứ tự, tải song song vài nghìn trang trong khoảng nửa phút, không cần sleep. In thử `chu` và `bang` của một trang trước khi lấy số từ nó."""
