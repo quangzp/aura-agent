@@ -37,8 +37,10 @@ CHO_MODEL = 75.0
 NHIP_CHO = 6.0
 LAN_VIET = 3
 XEM = "XEM LẠI: "
-HAM = {"so": ("ghi_so", "tra_so"), "xet": ("lap_bang", "quyet")}
-CHAY = {"so": "ap_quy_tac", "xet": "ap_bang_xet"}
+HAM = {"so": ("ghi_so", "tra_so"), "xet": ("lap_bang", "quyet"), "tep": ()}
+CHAY = {"so": "ap_quy_tac", "xet": "ap_bang_xet", "tep": "chay_script"}
+# Chữ của các bảng dài hơn thế này thì không đưa trọn vào một lời nhắc được.
+TRAN_BANG = 30000
 _HERE = Path(__file__).resolve().parent
 MAX_TOKENS = 8192
 
@@ -118,6 +120,40 @@ Các tập trong `dl`: {tap}. Chứng từ (chỉ có chữ ở dưới, không 
 VIEC_SAU = """- Bước sau có người khác THAO TÁC trên phần mềm theo {tep}, họ không đọc lại quy định. Tệp này phải là {{"viec": [...], "ket_luan": {{...}}}}: `viec` là từng thao tác phải làm, theo thứ tự, mỗi thao tác đủ giá trị phải điền (mã, số tiền, lý do, người nhận, thư được trả lời, nguyên văn nội dung). Bấm duyệt, từ chối, đóng, gửi thư báo đều là việc phải làm, mỗi việc một phần tử; chỉ đối tượng mà đề bảo để nguyên thì không có trong `viec`.{cac_loai} `ket_luan` là nội dung các tệp mà đề bắt nộp, nếu mọi thao tác đều thành công.
 """
 
+LOI_NHAC_TEP = """Viết MỘT script Python hoàn chỉnh làm trọn công việc dưới đây rồi ghi tệp kết quả: {tep}. Dữ liệu đã in đủ ở dưới, không có lượt xem thêm; script tự mở tệp gốc để lấy số liệu, không chép tay bảng vào script, không sửa tệp gốc.
+- Làm đúng từng vế của đề và quy định, cả ngoại lệ và thứ tự trước sau. Tính trên list dict trong bộ nhớ, mỗi dòng giữ số dòng gốc của nó; tính xong hết mới ghi.
+- Chữ gõ tay thì xét theo nghĩa cả câu, không dò từ khóa. Gặp giá trị ngoài dự liệu thì raise, đừng bỏ qua.
+- Sửa một bảng tính có sẵn thì giữ nguyên mọi ô khác. Số thì ghi kiểu số, không ghi thành chữ.
+- Định nghĩa hàm trước khi gọi. Cuối cùng in: số dòng đã đọc, số dòng bị loại theo từng lý do, và kết quả đã ghi.
+Code gọn, ghi chú ngắn, không viết lời suy nghĩ. Chỉ trả về một khối ```python.
+
+## Đề bài
+{de}
+
+## Quy định
+{quy_dinh}
+
+{thu_vien}
+
+## Dữ liệu
+{du_lieu}
+{khung}"""
+KHUNG = """
+## Bảng nghĩa phải điền
+Script PHẢI bắt đầu bằng các dict dưới đây, chép đủ mọi khóa. Đọc nghĩa cả câu của từng khóa rồi điền tên nhóm mà quy định chia (tự đặt tên nhóm); cột nào không ảnh hưởng tới kết quả thì bỏ dict đó. Trong script chỉ tra dict để quyết định, không tìm từ khóa trong chữ.
+```python
+{khung}
+```"""
+SUA_TEP = """Script vừa rồi:
+```python
+{script}
+```
+
+Chạy xong, code kiểm thấy:
+{loi}
+
+Sửa đúng nguyên nhân, giữ nguyên phần còn lại. Trả về trọn script đã sửa trong một khối ```python."""
+
 XEM_LAI = """Module vừa rồi:
 ```python
 {script}
@@ -150,7 +186,9 @@ Trả về một khối ```python chỉ gồm những hàm và hằng số phả
 
 
 def kieu(mem: Memory, plan: Plan, buoc: Buoc) -> str | None:
-    """"so", "xet", hoặc None nếu bước không nên làm cách này: ít quy định, hoặc dữ liệu chưa tải đủ để code áp."""
+    """"so", "xet", "tep", hoặc None nếu bước không nên làm cách này: ít quy định, hoặc dữ liệu chưa tải đủ để code áp."""
+    if la_bai_tep(mem, plan, buoc):
+        return "tep"
     if not mem.da_tai or mem.thieu or buoc.loai != "tinh" or not lap_tinh.can_lap(lap_tinh.cac_ve(mem)):
         return None
     if any(n.trang_thai.startswith("CHƯA") for n in mem.nguon.values()):
@@ -158,6 +196,33 @@ def kieu(mem: Memory, plan: Plan, buoc: Buoc) -> str | None:
     if not plan.sua_phan_mem and len(plan.buoc) == 1 and buoc.tep and not any(n.loai in ("bảng", "tệp kèm") for n in mem.nguon.values()):
         return "so"
     return "xet"
+
+
+def la_bai_tep(mem: Memory, plan: Plan, buoc: Buoc) -> bool:
+    """Bài chỉ có tệp, bước này tính ra luôn mọi tệp phải nộp, và mọi nguồn đã đọc được: viết một script là đủ, không cần xem thêm gì."""
+    return (
+        buoc.loai == "tinh" and bool(buoc.tep) and set(mem.dau_ra) <= set(buoc.tep) and not plan.sua_phan_mem and buoc is plan.buoc[-1]
+        and any(n.loai == "bảng" for n in mem.nguon.values()) and all(n.loai not in ("phần mềm web", "màn hình") and not n.trang_thai.startswith("CHƯA") for n in mem.nguon.values())
+    )
+
+
+async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnvironment, deadline: float) -> str | None:
+    """Lời nhắc viết trọn script cho bài chỉ có tệp; None nếu dữ liệu quá dài để đưa hết."""
+    from .thuc_thi import THU_VIEN
+
+    ma_de = next(iter(mem.nguon), None)
+    bang = [n.ten for n in mem.nguon.values() if n.loai == "bảng"]
+    try:
+        ra = json.loads(await chay(environment, f"python3 /tmp/cong_cu/doc.py --khung {' '.join(map(shlex.quote, bang))}", min(30, deadline - time.monotonic())))
+    except Exception:
+        return None
+    if len(ra["chu"]) > TRAN_BANG:
+        return None
+    ma_bang = {n.ma for n in mem.nguon.values() if n.loai == "bảng"}
+    quy_dinh = "\n\n".join(m.day_du() for m in mem.muc.values() if not m.bi_thay_boi and m.nguon != ma_de and m.nguon not in ma_bang)
+    return LOI_NHAC_TEP.format(
+        tep=", ".join(tep), de=de.strip(), quy_dinh=quy_dinh or "Nằm cả trong đề bài.", thu_vien=THU_VIEN, du_lieu=ra["chu"], khung=KHUNG.format(khung="\n".join(ra["khung"])) if ra["khung"] else "",
+    )
 
 
 async def them_bang(mem: Memory, environment: BaseEnvironment, deadline: float) -> dict[str, dict[str, Any]]:
@@ -197,6 +262,8 @@ def loi_nhac(mem: Memory, de: str, tep: list[str], kieu: str = "so", bang: dict[
 
 def lay_script(chu: str, ham: tuple[str, ...] = HAM["so"]) -> str | None:
     khoi = re.findall(r"```(?:python)?\s*\n(.*?)```", chu, re.S)
+    if not ham:  # script trọn vẹn: khối dài nhất, không có khối nào thì không nhận
+        return max(khoi, key=len) if khoi else None
     s = khoi[-1] if khoi else chu
     return s if all(f"def {h}(" in s for h in ham) else None
 
@@ -238,7 +305,7 @@ async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPoo
             continue
         chu = (res.choices[0].message.content or "") if res.choices else ""
         script = lay_script(chu, HAM[kieu])
-        if script is None and cu and "```" in chu and re.search(r"^(?:def |[A-Z_]+ *=)", va := lay_script(chu, ()), re.M):
+        if script is None and cu and "```" in chu and re.search(r"^(?:def |[A-Z_]+ *=)", va := next(iter(re.findall(r"```(?:python)?\s*\n(.*?)```", chu, re.S)[-1:]), ""), re.M):
             script = thay(cu, va)
         # Module coi như một lời gọi công cụ, để log có cả đầu ra khi áp nó.
         trajectory.record_response(step=len(trajectory.steps) + 1, model=con[0], response=res, tool_calls=[{"id": CHAY[kieu], "name": CHAY[kieu], "arguments": "{}"}] if script else [], elapsed_sec=time.monotonic() - (goc_gio or bat_dau))
@@ -263,7 +330,9 @@ async def lam(
         return None
     tep = [BANG_XET, *(p for p in buoc.tep if p.startswith("/app/output"))] if viec_sau or not buoc.tep else buoc.tep
     bang = await them_bang(mem, environment, deadline) if kieu == "xet" else {}
-    nhac, chung_tu = loi_nhac(mem, de, tep, kieu, bang, viec_sau, viec_de)
+    nhac, chung_tu = (await nhac_tep(mem, de, tep, environment, deadline), []) if kieu == "tep" else loi_nhac(mem, de, tep, kieu, bang, viec_sau, viec_de)
+    if nhac is None:
+        return None
     try:  # phép soát trong container cần chữ của quy định để biết vế nào bị bỏ quên
         quy_dinh = "\n\n".join([de, *(m.day_du() for m in mem.muc.values() if not m.bi_thay_boi and m.loai not in ("du_lieu", "ket_qua"))])
         await chay(environment, f"cat > {DU_LIEU}_quy_dinh.txt <<'__QUY_DINH__'\n{quy_dinh[:30000]}\n__QUY_DINH__", 15)
@@ -275,7 +344,7 @@ async def lam(
     for _ in range(LAN_VIET):
         if deadline - time.monotonic() < GIAY_TOI_THIEU:
             return duoc
-        script = await viet(tin, client=client, pool=pool, model=model, trajectory=trajectory, deadline=deadline, goc_gio=goc_gio, kieu=kieu, cu=truoc)
+        script = await viet(tin, client=client, pool=pool, model=model, trajectory=trajectory, deadline=deadline, goc_gio=goc_gio, kieu=kieu, cu="" if kieu == "tep" else truoc)
         if script is None:
             return duoc
         ra, loi = await ap(script, tep, environment, deadline, kieu, chung_tu)
@@ -293,7 +362,7 @@ async def lam(
             await ap(tot, tep, environment, deadline, kieu, chung_tu)  # bản sửa hỏng đã xóa tệp kết quả: chạy lại bản trước
             return duoc
         truoc = script
-        tin = [tin[0], {"role": "user", "content": SUA.format(script=script, loi="\n".join(loi)[:4000])}]
+        tin = [tin[0], {"role": "user", "content": (SUA_TEP if kieu == "tep" else SUA).format(script=script, loi="\n".join(loi)[:4000])}]
     return duoc
 
 
@@ -303,10 +372,11 @@ async def ap(script: str, tep: list[str], environment: BaseEnvironment, deadline
     ds = " ".join(map(shlex.quote, tep))
     them = f" --chung-tu {' '.join(map(shlex.quote, chung_tu))}" if chung_tu else ""
     # Xóa kết quả của lần trước, kẻo lần này không ghi mà vẫn tưởng là có.
-    lenh = f"rm -f {ds}; cat > {SCRIPT} <<'__QUY_TAC__'\n{script}\n__QUY_TAC__\ntimeout {max(5, int(giay) - 3)} python3 /tmp/cong_cu/{CHAY[kieu]}.py {SCRIPT} {DU_LIEU} {ds}{them} 2>&1; for p in {ds}; do [ -s \"$p\" ] || echo \"CHƯA ĐẠT: chưa ghi tệp $p\"; done"
+    goi = f"python3 {SCRIPT} 2>&1 || echo 'CHƯA ĐẠT: script lỗi, xem ở trên'" if kieu == "tep" else f"python3 /tmp/cong_cu/{CHAY[kieu]}.py {SCRIPT} {DU_LIEU} {ds}{them} 2>&1"
+    lenh = f"rm -f {ds}; cat > {SCRIPT} <<'__QUY_TAC__'\n{script}\n__QUY_TAC__\ntimeout {max(5, int(giay) - 3)} {goi}; for p in {ds}; do [ -s \"$p\" ] || echo \"CHƯA ĐẠT: chưa ghi tệp $p\"; done"
     try:
         ra = await chay(environment, lenh, giay)
     except Exception as exc:
         return "", [f"không chạy được: {exc}"]
     i = ra.find("CHƯA ĐẠT: ")
-    return ra, [] if i < 0 else [ra[i:]]
+    return ra, [] if i < 0 else [ra[-2500:] if kieu == "tep" else ra[i:]]

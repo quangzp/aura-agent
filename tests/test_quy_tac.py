@@ -188,6 +188,24 @@ do_dang.thieu = ["mới tải 3/9 trang"]
 assert q.kieu(do_dang, Plan([B]), B) is None  # dữ liệu chưa đủ thì không áp quy tắc lên nó
 
 
+# Bài chỉ có tệp, mọi nguồn đã đọc: một bước cuối tính ra đủ tệp phải nộp thì viết trọn một script.
+assert q.kieu(nho("bảng"), Plan([B]), B) == q.kieu(nho("bảng", so_ve=0), Plan([B]), B) == "tep"
+assert q.kieu(nho("bảng", "màn hình"), Plan([B]), B) is None
+B2 = Buoc("B2", "ghi", "ghi", tep=[RA])
+assert q.kieu(nho("bảng"), Plan([B, B2]), B) is None
+chua = nho("bảng", "ảnh")
+chua.nguon["N3"].trang_thai = "CHƯA ĐỌC"
+assert q.kieu(chua, Plan([B]), B) is None
+assert q.lay_script("```python\nx = 1\n```", ()) == "x = 1\n" and q.lay_script("x = 1", ()) is None
+
+import doc
+k = []
+doc.nghia_cot("D (Ghi chú)", ["Tạm tính", "Đã chốt", "Bổ sung sót", "Giảm trừ", "Số tạm"] * 2, k)
+doc.nghia_cot("E", ["Đủ", "Chưa có"] * 5, k)
+assert len(k) == 1 and k[0].count(": '',") == 5 and k[0].startswith("NGHIA_1 = {")
+assert "doi_thang" in doc.nghia_cot("C", ["T03/2026", "4/2026"], k)[0] and len(k) == 1
+
+
 def dieu_phoi(ket_qua, manh="pro"):
     nk = []
 

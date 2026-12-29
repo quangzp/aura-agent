@@ -49,10 +49,11 @@ def chu_html(text):
     return re.sub(r"\s*\n\s*", "\n", "".join(p.out)).strip()
 
 
-def nghia_cot(ten, gia_tri):
+def nghia_cot(ten, gia_tri, khung=None):
     """Mọi giá trị khác nhau của một cột chữ gõ tay (ghi chú, trạng thái) và chữ trong ngoặc, để người viết script xếp nghĩa từng giá trị.
 
-    Ghi chú lạ nằm lẫn giữa trăm dòng thì dễ bị sót, và dò vài từ khóa thì luôn hụt một cách viết.
+    Ghi chú lạ nằm lẫn giữa trăm dòng thì dễ bị sót, và dò vài từ khóa thì luôn hụt một cách viết. `khung` là list thì cột cần xếp nghĩa
+    được thêm vào đó thành một dict để trống, thay cho dòng liệt kê.
     """
     dem, ngoac = {}, {}
     for v in gia_tri:
@@ -66,14 +67,20 @@ def nghia_cot(ten, gia_tri):
     viet = lambda d: "; ".join(f"{k!r} ({n})" for k, n in sorted(d.items(), key=lambda x: -x[1]))
     # Câu viết mỗi dòng một kiểu thì không lặp lại; tên người, tên hàng cũng không lặp nhưng ít chữ viết thường.
     la_cau = sum(w[0].islower() for k in dem for w in k.split()) >= 2.5 * len(dem)
-    if 2 <= len(dem) <= 40 and (sum(dem.values()) > 1.3 * len(dem) or la_cau) and sum(bool(re.search(r"\d", k)) for k in dem) <= 0.2 * len(dem) and any(" " in k for k in dem):
+    lap = 2 <= len(dem) <= 40 and (sum(dem.values()) > 1.3 * len(dem) or la_cau) and sum(bool(re.search(r"\d", k)) for k in dem) <= 0.2 * len(dem) and any(" " in k for k in dem)
+    if khung is not None:
+        if lap and len(dem) > 4 or not lap and 1 <= len(ngoac) <= 40:
+            d = dem if lap else ngoac
+            khung.append(f"NGHIA_{len(khung) + 1} = {{  # mọi {'giá trị' if lap else 'chữ trong ngoặc'} của cột {ten}\n" + "".join(f"    {k!r}: '',\n" for k in sorted(d, key=lambda k: -d[k])) + "}")
+            return ra
+    if lap:
         ra.append(f"Cột {ten} có {len(dem)} giá trị chữ khác nhau: {viet(dem)}." + (" Quy định áp theo nghĩa của cột này thì lập dict xếp TỪNG giá trị trên vào một nhóm, đừng dò từ khóa." if len(dem) > 4 else ""))
     elif 1 <= len(ngoac) <= 40:
         ra.append(f"Cột {ten} có chữ trong ngoặc: {viet(ngoac)}. Đọc nghĩa từng câu rồi mới quyết dòng đó tính thế nào.")
     return ra
 
 
-def chu_xlsx(path):
+def chu_xlsx(path, khung=None):
     import openpyxl
 
     gia_tri = openpyxl.load_workbook(path, data_only=True)
@@ -87,7 +94,7 @@ def chu_xlsx(path):
         if ws.max_row > 8:
             for cot in ws.iter_cols():
                 gt = [c.value for c in cot]
-                out += nghia_cot(f"{cot[0].column_letter} ({" ".join(str(gt[0]).split())[:40]})" if gt[0] else cot[0].column_letter, gt[1:])
+                out += nghia_cot(f"{cot[0].column_letter} ({" ".join(str(gt[0]).split())[:40]})" if gt[0] else cot[0].column_letter, gt[1:], khung)
         for row in ws.iter_rows():
             o = []
             for c in row:
@@ -168,7 +175,19 @@ def doc(path):
     return chu_html(text) if low.endswith((".html", ".htm")) else text
 
 
+def in_khung(tep):
+    """Chữ đủ của các bảng và các dict nghĩa để trống, dạng JSON, cho lời nhắc viết script trong một lượt."""
+    import json
+
+    khung, chu = [], []
+    for p in tep:
+        chu.append(f"=== {p}\n{chu_xlsx(p, khung) if p.lower().endswith(('.xlsx', '.xlsm')) else doc(p)}")
+    print(json.dumps({"chu": "\n\n".join(chu), "khung": khung}, ensure_ascii=False))
+
+
 def main():
+    if sys.argv[1:2] == ["--khung"]:
+        return in_khung(sys.argv[2:])
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     tep = []
