@@ -76,6 +76,15 @@ def cong_ngay(d, n):
     return None if d is None or n is None else d + timedelta(int(so(n)))
 
 
+def so_thang(a, b):
+    """Số tháng đã đủ ngày từ a đến b."""
+    a, b = ngay(a), ngay(b)
+    if a is None or b is None:
+        return None
+    n = (b.year - a.year) * 12 + b.month - a.month
+    return n - (b < cong_thang(a, n))
+
+
 def so_ngay(a, b):
     a, b = ngay(a), ngay(b)
     return None if a is None or b is None else (b - a).days
@@ -111,7 +120,7 @@ HAM = {
     "GIONG": lambda a, b: khong_dau(a or "") == khong_dau(b or ""), "RUT": rut, "GON": lambda s: re.sub(r"[\s\-_.]+", "", str(s or "")).upper(),
     "TRON": tron, "TRON_LEN": lambda x, d=1: tron(x, d, ROUND_CEILING), "TRON_XUONG": lambda x, d=1: tron(x, d, ROUND_FLOOR),
     "NHO": bo_none(min), "LON": bo_none(max), "ABS": abs,
-    "CONG_THANG": cong_thang, "CONG_NGAY": cong_ngay, "SO_NGAY": so_ngay, "THU": thu, "NAM": lambda d: ngay(d).year if ngay(d) else None,
+    "CONG_THANG": cong_thang, "CONG_NGAY": cong_ngay, "SO_NGAY": so_ngay, "SO_THANG": so_thang, "THU": thu, "NAM": lambda d: ngay(d).year if ngay(d) else None,
     "THANG": lambda d: ngay(d).month if ngay(d) else None, "NGAY_TRONG_THANG": lambda d: ngay(d).day if ngay(d) else None,
 }
 GOP = {"TONG", "DEM", "LON_NHAT", "NHO_NHAT", "TRUNG_BINH", "DAU", "CUOI", "DEM_KHAC", "NOI_CHU", "SO_NGAY_GOP"}
@@ -425,6 +434,8 @@ class May:
         for b in k.get("doc") or []:
             if not isinstance(b.get("dong"), list) or not all(isinstance(r, dict) for r in b["dong"]):
                 raise Loi(f"doc: bảng {b.get('ten')!r} phải có \"dong\" là list đối tượng")
+            if b.get("ten") in self.bang:
+                raise Loi(f"doc: bảng `{b['ten']}` đã có sẵn đủ mọi dòng, dòng in trong đề chỉ là mẫu; bỏ phần doc này, dùng thẳng bảng đó trong `tinh`")
             cot = list(dict.fromkeys(c for r in b["dong"] for c in r))
             self.bang[b["ten"]] = [{c: r.get(c) for c in cot} for r in b["dong"]]
         for i, s in enumerate(k.get("tinh") or [], 1):

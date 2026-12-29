@@ -322,4 +322,13 @@ mem.them_nguon("/tmp/du_lieu/tep/lich_ban_0012.pdf", "tệp kèm", tom_tat="tệ
 nhac, chung_tu = q.loi_nhac(mem, "đề", [q.BANG_XET], "xet", {"gia": {"tep": "/app/files/gia.csv", "mo_ta": "Tập `gia`: 3 mục, lấy từ /app/files/gia.csv"}}, True)
 assert chung_tu == ["lich_ban_0012.pdf|M-302|0012"] and "`gia`" in nhac and "`viec`" in nhac and q.BANG_XET in nhac
 assert tn.dia_chi("xem http://a.local:80/x, DISPLAY=:1") == [] and tn.dia_chi("ở http://a.local:80/x.") == ["http://a.local:80/x"]
+# Vế bị bỏ quên: giá trị quy định có nhắc mà script không xét, hoặc so bằng với chữ không có trong dữ liệu.
+import ap_quy_tac as aq
+dl = {"k": [{"Mã": f"S{i}", "Loại": ["SUA_CHUA", "DOI_MOI"][i % 2], "TT": ["Đã duyệt", "Chờ duyệt"][i % 2]} for i in range(8)]}
+luat = "tính từ ngày giao (hoặc từ ngày trả của lần ĐỔI MỚI gần nhất), cộng ngày sửa chữa; chỉ phiếu đã duyệt"
+v = lambda s: aq.ve_sot(dl, s, luat)
+assert "'DOI_MOI'" in v('a = x["Loại"] == "SUA_CHUA" and x["TT"] == "Đã duyệt"')[0]
+assert "gần nhất: ['Đã duyệt']" in v('a = x["Loại"] in ("SUA_CHUA", "DOI_MOI") and x["TT"] == "Đã Duyệt"')[0]
+assert v('a = x["Loại"] in ("SUA_CHUA", "DOI_MOI") and x["TT"] == "Đã duyệt"\nk = "HET_HAN"\nb = k == "HET_HAN"') == [] == v("a = (")
+
 print("ok")

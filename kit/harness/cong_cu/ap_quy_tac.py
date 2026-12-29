@@ -5,6 +5,7 @@
 `tra_so` trả về {đường dẫn tệp: nội dung}, việc ghi tệp do code này làm.
 Dòng bắt đầu bằng "CHƯA ĐẠT" là lỗi phải sửa.
 """
+import ast
 import collections
 import copy
 import datetime
@@ -17,6 +18,7 @@ import re
 import runpy
 import sys
 import traceback
+import unicodedata
 
 import co_ban
 
@@ -85,6 +87,54 @@ def bi_loai(so, dl):
     return ra[:12]
 
 
+def gon(s):
+    """Chữ thường, không dấu, chỉ còn chữ và số, có dấu cách hai đầu để so trọn từ."""
+    s = "".join(c for c in unicodedata.normalize("NFD", str(s).lower().replace("đ", "d")) if not unicodedata.combining(c))
+    return f" {re.sub(r'[\W_]+', ' ', s).strip()} "
+
+
+def ve_sot(dl, script, quy_dinh):
+    """Chỗ script nhiều khả năng bỏ quên, tìm bằng cách đối chiếu chữ của quy định, script và dữ liệu thật.
+
+    Một: giá trị phân loại có trong dữ liệu, quy định có nhắc, mà script không đụng tới. Hai: script so bằng với một chữ không có ở đâu
+    trong dữ liệu, nên điều kiện đó không bao giờ đúng.
+    """
+    try:
+        cay = ast.parse(script)
+    except SyntaxError:
+        return []
+    cha = {id(c): n for n in ast.walk(cay) for c in ast.iter_child_nodes(n)}
+    so_bang, khac = set(), set()
+    for n in ast.walk(cay):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.strip():
+            c = cha.get(id(n))
+            if isinstance(c, (ast.Tuple, ast.List, ast.Set)):
+                c = cha.get(id(c))
+            (so_bang if isinstance(c, ast.Compare) and all(isinstance(o, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) for o in c.ops) and not (n is c.left and isinstance(c.ops[0], (ast.In, ast.NotIn))) else khac).add(n.value)
+    chu, luat, co, ra = [gon(c) for c in so_bang | khac if len(c) < 200], gon(quy_dinh), set(), []
+    for t, muc in dl.items():
+        for c in muc[0] if muc else ():
+            g = collections.Counter(str(r[c]) for r in muc if r.get(c) not in (None, ""))
+            co.update(g)
+            if not 2 <= len(g) <= 12 or len(g) == len(muc) or any(re.search(r"\d", v) for v in g):
+                continue
+            for v, n in g.items():
+                ten = gon(re.sub(r"\(.*?\)", "", v))
+                if ten.strip() and ten in luat and not any(x.strip() and (x in gon(v) or ten in x) for x in chu):
+                    ra.append(f"tập `{t}`, cột `{c}`: {n} mục có giá trị {v!r}, quy định có nhắc tới mà script không xét riêng")
+    chuan_hoa = ".lower()" in script or "casefold" in script  # script tự hạ chữ thường rồi mới so thì chữ thường không phải là sai
+    la = [s for s in so_bang - khac if len(s) > 2 and not (chuan_hoa and s == s.lower()) and s not in co and s not in dl and not any(s in r for m in dl.values() for r in m[:1])]
+    # Chữ do chính script đặt ra (mã kết luận, tên nhóm) thì có ở chỗ khác trong script hoặc trong quy định viết y như vậy.
+    ra += [f"script so bằng với {s!r} nhưng không mục nào trong dữ liệu có giá trị đúng như vậy; giá trị thật gần nhất: {[v for v in co if gon(s) in gon(v) or gon(v).strip() and gon(v) in gon(s)][:4]}" for s in sorted(la) if any(gon(s) in gon(v) or len(gon(v)) > 4 and gon(v) in gon(s) for v in co)]
+    return ra[:12]
+
+
+def doc_quy_dinh(thu_muc):
+    """Quy định và đề do bên gọi để cạnh thư mục dữ liệu; không có thì thôi."""
+    p = thu_muc.rstrip("/") + "_quy_dinh.txt"
+    return open(p, encoding="utf-8").read() if os.path.exists(p) else ""
+
+
 def ghi(ra, tep):
     """Ghi các tệp kết quả từ giá trị `tra_so` trả về. Trả về lỗi nếu không rõ nội dung nào của tệp nào."""
     if not isinstance(ra, dict) or not ra:
@@ -123,6 +173,8 @@ def in_so(so, dl):
 def main():
     dl = {os.path.basename(p)[:-5]: json.load(open(p, encoding="utf-8")) for p in sorted(glob.glob(os.path.join(sys.argv[2], "*.json")))}
     try:
+        with open(sys.argv[1], encoding="utf-8") as f:
+            script = f.read()
         m = runpy.run_path(sys.argv[1], init_globals=CO_SAN, run_name="quy_tac")
         so = m["ghi_so"](copy.deepcopy(dl))
         khong_dung = m.get("KHONG_DUNG") or {}
@@ -135,7 +187,7 @@ def main():
             if not loi:
                 print("Tra sổ:")
                 loi += ghi(m["tra_so"](so), sys.argv[3:])
-                for x in bi_loai(so, dl) if not loi else []:
+                for x in bi_loai(so, dl) + ve_sot(dl, script, doc_quy_dinh(sys.argv[2])) if not loi else []:
                     print(XEM + x)
     except Exception:
         loi = ["script lỗi:\n" + "\n".join(traceback.format_exc().strip().splitlines()[-6:])]

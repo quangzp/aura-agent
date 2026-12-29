@@ -1,6 +1,6 @@
 Điền khung JSON có đúng ba phần: {"doc": [...], "tinh": [...], "ra": ...}. Code khác sẽ chạy khung; bạn không tự tính.
 
-**doc** (bỏ [] nếu không cần): những gì phải ĐỌC HIỂU từ lời văn, thư, ghi chú viết tự do. Mỗi phần tử {"ten": "tên bảng", "dong": [{"cột": giá trị, ...}, ...]}. Chỉ ghi điều đọc được, kèm mã để nối; không ghi số tự tính. Dữ liệu đã có trong bảng thì không chép lại.
+**doc** (bỏ [] nếu không cần): những gì phải ĐỌC HIỂU từ lời văn, thư, ghi chú viết tự do. Mỗi phần tử {"ten": "tên bảng", "dong": [{"cột": giá trị, ...}, ...]}. Chỉ ghi điều đọc được, kèm mã để nối; không ghi số tự tính. Bảng đã cho thì KHÔNG chép vào đây (dòng in ra có thể chỉ là mẫu, code có đủ mọi dòng).
 
 **tinh** (bỏ [] nếu chỉ đọc rồi chép): các bước lần lượt, mỗi bước ra một bảng mới tên "ten", bước sau dùng được bảng của bước trước.
 - {"ten","phep":"loc","tu":bảng,"neu":công thức}: giữ dòng thỏa điều kiện.
@@ -15,5 +15,5 @@
 
 **ra**: đúng hình dạng kết quả đề đòi. Chuỗi bắt đầu bằng "=" là công thức. {"tung_dong": bảng, "neu": công thức, "thanh": mẫu} ra danh sách, mỗi dòng một phần tử; thêm "khoa": công thức thì ra đối tượng theo khóa. {"mot_o": bảng, "lay": công thức} lấy từ dòng đầu của bảng.
 
-**Công thức**: cột viết [Tên cột], chữ trong nháy kép, null là ô trống. Toán tử + - * / = <> < <= > >= and or not in ("a","b"). Trừ hai ngày ra số ngày, ngày cộng số ra ngày. Hàm: NEU(điều kiện 1, giá trị 1, điều kiện 2, giá trị 2, ..., còn lại); MAC_DINH(x, thay khi trống); RONG(x); SO(chữ ra số); NGAY("2026-03-05"); CHUA(chữ, "cụm từ") không phân biệt hoa thường và dấu; GIONG(a, b); RUT(chữ, "regex"); GON(mã) bỏ dấu cách, gạch và viết hoa; CHU(x); TRON(x, đơn vị), TRON_LEN, TRON_XUONG; NHO(a,b), LON(a,b), ABS; CONG_THANG(ngày, n) tự lấy cuối tháng khi thiếu ngày; CONG_NGAY; SO_NGAY(từ, đến); THU(ngày) ra 2..7, Chủ nhật là 1; NAM, THANG, NGAY_TRONG_THANG.
+**Công thức**: cột viết [Tên cột], chữ trong nháy kép, null là ô trống. Toán tử + - * / = <> < <= > >= and or not in ("a","b"). Trừ hai ngày ra số ngày, ngày cộng số ra ngày. Hàm: NEU(điều kiện 1, giá trị 1, điều kiện 2, giá trị 2, ..., còn lại); MAC_DINH(x, thay khi trống); RONG(x); SO(chữ ra số); NGAY("2026-03-05"); CHUA(chữ, "cụm từ") không phân biệt hoa thường và dấu; GIONG(a, b); RUT(chữ, "regex"); GON(mã) bỏ dấu cách, gạch và viết hoa; CHU(x); TRON(x, đơn vị), TRON_LEN, TRON_XUONG; NHO(a,b), LON(a,b), ABS; CONG_THANG(ngày, n) tự lấy cuối tháng khi thiếu ngày; CONG_NGAY; SO_NGAY(từ, đến); SO_THANG(từ, đến) là số tháng đã đủ ngày; THU(ngày) ra 2..7, Chủ nhật là 1; NAM, THANG, NGAY_TRONG_THANG.
 Chữ đem so bằng phải chép đúng nguyên văn giá trị trong dữ liệu.

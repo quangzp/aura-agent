@@ -14,7 +14,7 @@ import runpy
 import sys
 import traceback
 
-from ap_quy_tac import CO_SAN, HONG, XEM, ghi
+from ap_quy_tac import CO_SAN, HONG, XEM, doc_quy_dinh, ghi, ve_sot
 
 
 class DuLieu(dict):
@@ -102,7 +102,7 @@ def main():
             print("Kết quả:")
             loi += ghi(kq := m["quyet"](bang), tep)
             kq = kq.get(tep[0], kq) if isinstance(kq, dict) else kq
-            for x in cot_trong(bang) + viec_trong(kq) + viec_sot(kq) + chua_dung(vao, script, chung_tu, khong_dung) if not loi else []:
+            for x in cot_trong(bang) + viec_trong(kq) + viec_sot(kq) + chua_dung(vao, script, chung_tu, khong_dung) + ve_sot(dl, script, doc_quy_dinh(a[1])) if not loi else []:
                 print(XEM + x)
     except Exception:
         loi = ["script lỗi:\n" + "\n".join(traceback.format_exc().strip().splitlines()[-6:])]

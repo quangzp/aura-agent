@@ -23,6 +23,12 @@ def test_cong_thuc():
     assert "giá trị thật" in ct('[Loại]="A B"') and "[Loại]" in ct("Loại") and "không có hàm" in ct("XYZ(1)")
 
 
+def test_so_thang_va_doc_trung():
+    assert [str(khung.so_thang("2026-01-20", b)) for b in ("2026-02-19", "2026-02-20", "2027-01-20")] == ["0", "1", "12"]
+    assert khung.so_thang("2026-01-31", "2026-02-28") == 1
+    assert "đã có sẵn" in khung.giai({"doc": [{"ten": "a", "dong": [{"Mã": "x"}]}], "ra": 1}, DL, "")[1]
+
+
 def test_phep():
     g = {"ten": "g", "phep": "gom", "tu": "k", "theo": ["Mã"], "cot": {"n": "SO_NGAY_GOP([Từ],[Đến])", "t": "TONG([Tiền])", "d": "DEM([Tiền]=500)"}}
     assert buoc(g, {"ten": "h", "phep": "noi", "tu": "a", "voi": "g", "khoa": ["Mã"]}, ra={"tung_dong": "h", "thanh": ["=[n]", "=[t]", "=[d]"]})[0] == [[20, 1500, 1], [None, None, None]]

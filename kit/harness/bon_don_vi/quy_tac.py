@@ -131,6 +131,8 @@ Nhưng còn các chỗ sau, là nguồn chưa được dùng tới, việc còn 
 
 Trước khối code, với MỖI chỗ ở trên viết đúng một dòng: chỗ đó | chép nguyên văn cả câu quy định liên quan, kể cả phần nói câu ấy áp cho cái gì | áp cho mọi kết quả hay chỉ kết quả nào | giữ hay sửa. Rồi làm theo:
 - Nguồn chưa dùng: xem nó có dữ kiện nào mà các nguồn đã dùng chưa có. Chỉ ghi lại cùng những sự việc đó (cùng mã, khác tên cột) thì giữ, khai vào KHONG_DUNG, đừng cộng thêm. Có mục mới thì gộp theo mã, không cộng thẳng.
+- Giá trị quy định có nhắc mà script không xét riêng: tìm vế nhắc tới nó, kể cả phần trong ngoặc và phần "trừ", "riêng", rồi thêm vế đó. Thật sự không ảnh hưởng thì giữ.
+- So bằng với chữ không có trong dữ liệu: sửa theo đúng giá trị thật.
 - Cột trống ở mọi dòng: tìm chỗ tra sai mà sửa.
 - Việc thiếu thông tin thì sửa cho đủ.
 - Nhóm mục bị loại: tìm vế quy định loại nó, đọc xem vế đó nói cho MỌI kết quả hay chỉ cho một loại kết quả. Chỉ một loại thì vẫn ghi vào sổ, thêm cột, và chỉ lọc ở đúng kết quả đó.
@@ -261,6 +263,11 @@ async def lam(
     tep = [BANG_XET, *(p for p in buoc.tep if p.startswith("/app/output"))] if viec_sau or not buoc.tep else buoc.tep
     bang = await them_bang(mem, environment, deadline) if kieu == "xet" else {}
     nhac, chung_tu = loi_nhac(mem, de, tep, kieu, bang, viec_sau, viec_de)
+    try:  # phép soát trong container cần chữ của quy định để biết vế nào bị bỏ quên
+        quy_dinh = "\n\n".join([de, *(m.day_du() for m in mem.muc.values() if not m.bi_thay_boi and m.loai not in ("du_lieu", "ket_qua"))])
+        await chay(environment, f"cat > {DU_LIEU}_quy_dinh.txt <<'__QUY_DINH__'\n{quy_dinh[:30000]}\n__QUY_DINH__", 15)
+    except Exception:
+        pass
     tin = [{"role": "user", "content": nhac}]
     truoc = ""
     duoc = None  # kết quả dùng được đang có; lần viết lại hỏng thì giữ nó
