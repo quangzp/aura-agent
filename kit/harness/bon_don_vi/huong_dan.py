@@ -14,7 +14,7 @@ _ANH = {"png", "jpg", "jpeg"}
 BANG_TINH = """## Bảng tính
 - `python3 /tmp/cong_cu/doc.py TỆP` hiện mọi sheet kể cả sheet ẩn, ô gộp, công thức, ghi chú, dòng ẩn, chữ gạch ngang. Xem hết các sheet trước khi tính: ghi chú, lịch sử sửa hay sheet phụ có thể đổi cách tính.
 - Tiêu đề không phải lúc nào cũng ở dòng 1: nhìn bằng `doc.py` rồi truyền `vung` cho `doc_xlsx`, bắt đầu từ đúng dòng tiêu đề. Vùng ô gộp chỉ có giá trị ở ô trên cùng bên trái.
-- Số và ngày có thể lưu dạng chữ: đổi bằng `doi_tien`, `doi_ngay`; giá trị không đổi được thì in ra, không bỏ qua.
+- Số và ngày có thể lưu dạng chữ: đổi bằng `doi_tien`, `doi_ngay`, `doi_thang`; giá trị không đổi được thì in ra, không bỏ qua.
 - Sửa tệp có sẵn thì dùng `sua_xlsx`, chỉ đổi đúng ô cần đổi. Không chuyển qua CSV hay LibreOffice rồi nộp bản chuyển.
 - Muốn biết công thức vừa ghi ra bao nhiêu: `soffice --headless --convert-to xlsx --outdir /tmp/tinh TỆP` rồi đọc bản trong /tmp/tinh; bản này chỉ để xem."""
 

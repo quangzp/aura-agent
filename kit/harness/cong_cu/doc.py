@@ -61,6 +61,8 @@ def nghia_cot(ten, gia_tri):
             for x in re.findall(r"\([^()]*[^\W\d_]{2,}[^()]*\)", v):
                 ngoac[x] = ngoac.get(x, 0) + 1
     ra = []
+    if dem and all(re.fullmatch(r"(?i)(?:tháng|thg\.?|t)?\s*\d{1,2}[-/.]\d{4}", k) for k in dem):
+        return [f"Cột {ten} là tháng ghi dạng chữ: đổi bằng `co_ban.doi_thang(x)` ra 'YYYY-MM' rồi mới so trước sau. So thẳng chữ 'MM/YYYY' thì sai khi khác năm."]
     viet = lambda d: "; ".join(f"{k!r} ({n})" for k, n in sorted(d.items(), key=lambda x: -x[1]))
     # Câu viết mỗi dòng một kiểu thì không lặp lại; tên người, tên hàng cũng không lặp nhưng ít chữ viết thường.
     la_cau = sum(w[0].islower() for k in dem for w in k.split()) >= 2.5 * len(dem)

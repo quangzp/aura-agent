@@ -58,6 +58,13 @@ def test_ngay():
         loi(cb.doi_ngay, x)
 
 
+def test_thang():
+    assert {cb.doi_thang(x) for x in ("3/2026", "03-2026", "T03/2026", "Tháng 3/2026", " tháng 3 năm 2026 ", "2026-03", dt.date(2026, 3, 9))} == {"2026-03"}
+    assert cb.doi_thang("09/2026") < cb.doi_thang("02/2027")
+    for x in ("13/2026", "0/2026", "3/26", "05/03/2026", "", None, 3):
+        loi(cb.doi_thang, x)
+
+
 def test_tien():
     assert [cb.doi_tien(x) for x in ("1.250.000 đ", "1,250,000", "1 250 000 VNĐ", "-5.000", "1250000", 7, 7.0, "0 đồng")] == [1250000, 1250000, 1250000, -5000, 1250000, 7, 7, 0]
     for x in ("1.25", "1.250,50", "1.250,000", "12.50", "abc", "", None, 1.5, True, "1.2500"):

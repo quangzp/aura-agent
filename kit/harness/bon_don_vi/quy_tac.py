@@ -103,7 +103,7 @@ Trước hết xác định ĐỐI TƯỢNG: thứ nhỏ nhất mà quy định 
 
 `quyet(bang)`: chỉ thấy `bang` và DOC, không thấy `dl` hay biến của `lap_bang`; nên bảng phải có sẵn mọi cột cần để ghi kết quả (tên, địa chỉ nhận, mã thư được trả lời...). Áp thứ tự ưu tiên, giới hạn chung giữa các dòng, cách chọn khi có nhiều phương án (thử đủ mọi phương án bằng code), mã lý do. Trả về nội dung từng tệp: JSON với tệp .json, list dict với .csv và .xlsx.
 {viec_sau}
-Chỉ dùng thư viện chuẩn, thêm được `from co_ban import doi_ngay, doi_tien, lam_tron` (doi_ngay("05/03/2026") ra date, hiểu cả 2026-03-05; doi_tien("1.250.000 đ") ra int; lam_tron(x, don_vi, kieu="gan" | "len" | "xuong") ra int: gần nhất, nửa thì lên | làm tròn lên | làm tròn xuống; chọn đúng kiểu quy định viết, chỉ được bỏ kieu khi làm tròn gần nhất tới 1 đồng). Ô trống có thể là "" hoặc None. Code gọn, dưới 150 dòng, ghi chú ngắn, không viết lời suy nghĩ, không in gì. Chỉ trả về một khối ```python.
+Chỉ dùng thư viện chuẩn, thêm được `from co_ban import doi_ngay, doi_thang, doi_tien, lam_tron` (doi_thang("T3/2026") ra "2026-03", so trước sau được; doi_ngay("05/03/2026") ra date, hiểu cả 2026-03-05; doi_tien("1.250.000 đ") ra int; lam_tron(x, don_vi, kieu="gan" | "len" | "xuong") ra int: gần nhất, nửa thì lên | làm tròn lên | làm tròn xuống; chọn đúng kiểu quy định viết, chỉ được bỏ kieu khi làm tròn gần nhất tới 1 đồng). Ô trống có thể là "" hoặc None. Code gọn, dưới 150 dòng, ghi chú ngắn, không viết lời suy nghĩ, không in gì. Chỉ trả về một khối ```python.
 
 ## Đề bài
 {de}

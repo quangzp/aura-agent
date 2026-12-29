@@ -108,6 +108,7 @@ Chỉ làm việc cơ học và không đoán: giá trị không rõ thì ValueE
 - doc_xlsx(tệp, sheet=None, vung="A10:G67", tieu_de=True) -> list dict giữ kiểu của ô, kèm `_dong`; ô trống là None. tieu_de=False thì khóa là "A", "B"...
 - doc_bang_tra() -> {tên bảng: {khóa: giá trị}} đã tách từ tài liệu. giai_ma(bytes, "tên bảng") -> chữ, khớp 2 byte trước rồi 1 byte; byte lạ thành U+FFFD.
 - doi_ngay(x, thu_tu="dmy") -> datetime.date từ 05/03/2026, 5-3-2026, 2026-03-05 hoặc ô ngày; ngày không có thật thì ValueError.
+- doi_thang(x) -> chữ "YYYY-MM" từ 3/2026, T03/2026, Tháng 3/2026, tháng 3 năm 2026, ô ngày. So tháng trước sau thì phải đổi rồi mới so: chữ "09/2026" lại lớn hơn "02/2027".
 - doi_tien(x) -> int từ "1.250.000 đ", "1,250,000" hoặc số. lam_tron(x, don_vi, kieu="gan" | "len" | "xuong") -> int: gần nhất, nửa thì lên | làm tròn lên | làm tròn xuống; chọn đúng kiểu quy định viết, chỉ được bỏ kieu khi làm tròn gần nhất tới 1 đồng.
 - ghi_csv(tệp, list dict, cot=[...], tieu_de=True), ghi_xlsx(tệp, list dict, cot=[...], sheet=...), ghi_json(tệp, dữ liệu): tự tạo thư mục, chỉ lấy các cột nêu tên.
 - sua_xlsx(nguồn, đích, sheet, {"D5": 12}): chép tệp và chỉ đổi các ô đó."""

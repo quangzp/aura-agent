@@ -220,6 +220,22 @@ def doi_ngay(x, thu_tu="dmy"):
         raise ValueError(f"ngày không có thật: {x!r}") from None
 
 
+def doi_thang(x):
+    """Chữ "YYYY-MM" từ 3/2026, 03-2026, T03/2026, Tháng 3/2026, tháng 3 năm 2026, 2026-03 hoặc ô ngày; so trước sau được bằng <, >=."""
+    if isinstance(x, (dt.date, dt.datetime)):
+        return f"{x.year:04d}-{x.month:02d}"
+    s = str(x).strip()
+    if m := re.fullmatch(r"(\d{4})[-/.](\d{1,2})", s, re.A):
+        nam, thang = m[1], m[2]
+    elif m := re.fullmatch(r"(?:tháng|thg\.?|t)?\s*(\d{1,2})\s*(?:[-/.]|năm)\s*(\d{4})", s, re.A | re.I):
+        nam, thang = m[2], m[1]
+    else:
+        raise ValueError(f"không phải tháng: {x!r}")
+    if not 1 <= int(thang) <= 12:
+        raise ValueError(f"tháng không có thật: {x!r}")
+    return f"{nam}-{int(thang):02d}"
+
+
 def doi_tien(x):
     """Số nguyên đồng từ số hoặc chữ như "1.250.000 đ", "1,250,000", "-5.000". Có phần lẻ hoặc chữ khác thì ValueError."""
     if isinstance(x, int) and not isinstance(x, bool):

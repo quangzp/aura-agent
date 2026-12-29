@@ -29,7 +29,7 @@ CO_SAN = {
     "KHONG_DUNG": {},
     **{m.__name__: m for m in (collections, itertools, json, math, re)}, **{k: getattr(datetime, k) for k in ("date", "datetime", "timedelta")},
     **{k: getattr(collections, k) for k in ("Counter", "defaultdict")}, **{k: getattr(itertools, k) for k in ("combinations", "permutations", "product")},
-    **{k: getattr(co_ban, k) for k in ("doi_ngay", "doi_tien", "lam_tron")},
+    **{k: getattr(co_ban, k) for k in ("doi_ngay", "doi_thang", "doi_tien", "lam_tron")},
 }
 
 
