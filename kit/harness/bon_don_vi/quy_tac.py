@@ -124,6 +124,7 @@ VIEC_SAU = """- Bước sau có người khác THAO TÁC trên phần mềm theo
 
 LOI_NHAC_TEP = """Viết MỘT script Python hoàn chỉnh làm trọn công việc dưới đây rồi ghi tệp kết quả: {tep}. Dữ liệu đã in đủ ở dưới, không có lượt xem thêm; script tự mở tệp gốc để lấy số liệu, không chép tay bảng vào script, không sửa tệp gốc.
 - Làm đúng từng vế của đề và quy định, cả ngoại lệ và thứ tự trước sau. Tính trên list dict trong bộ nhớ, mỗi dòng giữ số dòng gốc của nó; tính xong hết mới ghi.
+- Dữ kiện nằm trong lời văn (thư, thông báo, mô tả dài) thì bạn tự đọc rồi ghi sẵn vào hằng số kèm mã hoặc số dòng, tên riêng chép đủ như trong bài; đừng viết regex tách câu. Bài chỉ đọc rồi chép thì script không cần phần tính.
 - Chữ gõ tay thì xét theo nghĩa cả câu, không dò từ khóa. Gặp giá trị ngoài dự liệu thì raise, đừng bỏ qua.
 - Sửa một bảng tính có sẵn thì giữ nguyên mọi ô khác. Số thì ghi kiểu số, không ghi thành chữ.
 - Định nghĩa hàm trước khi gọi. Cuối cùng in: số dòng đã đọc, số dòng bị loại theo từng lý do, và kết quả đã ghi.
