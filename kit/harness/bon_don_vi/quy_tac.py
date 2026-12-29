@@ -35,6 +35,8 @@ GIAY_TOI_THIEU = 60.0
 # `v-pro` hết hạn mức thì chờ chừng này rồi mới nhờ model khác; model nhỏ viết sổ sai nhiều hơn hẳn.
 CHO_MODEL = 75.0
 NHIP_CHO = 6.0
+# Chờ cả model cuối cùng quá chừng này thì thôi, để cách làm thường (dùng được model khác) còn giờ.
+CHO_TOI_DA = 120.0
 LAN_VIET = 3
 XEM = "XEM LẠI: "
 HAM = {"so": ("ghi_so", "tra_so"), "xet": ("lap_bang", "quyet"), "tep": ()}
@@ -286,13 +288,16 @@ def thay(cu: str, moi: str) -> str:
 async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPool, model: list[str], trajectory: TrajectoryLogger, deadline: float, goc_gio: float | None = None, kieu: str = "so", cu: str = "") -> str | None:
     """Một request viết module, hoặc sửa module `cu`: hàm, hằng số nào được viết lại thì thay cái cùng tên. Chờ `model[0]` khi hết hạn mức thay vì đổi ngay sang model yếu hơn như phần còn lại của harness."""
     bat_dau = time.monotonic()
-    con = list(model)
+    con, hong = list(model), 0
     while con and deadline - time.monotonic() > 10:
         if len(con) > 1 and time.monotonic() - bat_dau > CHO_MODEL:
             con.pop(0)
         try:
-            res = await pool.send(client, con[0], deadline=deadline, messages=tin, temperature=0.2, max_tokens=MAX_TOKENS, stream=False)
+            # Câu trả lời hỏng thường là lặp một đoạn tới khi bị cắt: hỏi lại y nguyên dễ lặp tiếp nên nới nhiệt độ.
+            res = await pool.send(client, con[0], deadline=deadline, messages=tin, temperature=0.6 if hong else 0.2, max_tokens=MAX_TOKENS, stream=False)
         except openai.RateLimitError:
+            if len(con) == 1 and time.monotonic() - bat_dau > CHO_TOI_DA:
+                return None
             await asyncio.sleep(min(NHIP_CHO, max(0.0, deadline - time.monotonic())))
             continue
         except (openai.APIConnectionError, openai.InternalServerError):
@@ -312,9 +317,8 @@ async def viet(tin: list[dict[str, Any]], *, client: AsyncOpenAI, pool: ModelPoo
         trajectory.record_response(step=len(trajectory.steps) + 1, model=con[0], response=res, tool_calls=[{"id": CHAY[kieu], "name": CHAY[kieu], "arguments": "{}"}] if script else [], elapsed_sec=time.monotonic() - (goc_gio or bat_dau))
         if script:
             return script
-        if len(con) > 1:
-            con.pop(0)
-        else:
+        hong += 1
+        if hong > 1:  # model mạnh được hỏi lại một lần; model yếu hơn không đáng thử
             return None
     return None
 

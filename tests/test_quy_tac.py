@@ -160,7 +160,11 @@ assert s and goi == ["pro"] * 3, goi  # hết hạn mức thì chờ, không đ�
 s, goi = viet([LOI_429, MODULE], cho=0.0)
 assert s and goi[-1] == "flash"  # chờ quá lâu mới đổi
 s, goi = viet(["không phải code", MODULE])
-assert s and goi == ["pro", "flash"]
+assert s and goi == ["pro", "pro"]  # trả lời hỏng thì hỏi lại đúng model mạnh
+q.CHO_TOI_DA = 0.0
+s, goi = viet([LOI_429, LOI_429, LOI_429, MODULE], cho=0.0)
+assert s is None and len(goi) < 4  # model cuối cũng hết hạn mức thì thôi, đừng chờ tới hết giờ
+q.CHO_TOI_DA = 120.0
 assert viet(["hỏng", "hỏng"])[0] is None
 
 
