@@ -10,6 +10,7 @@ import re
 import shlex
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -420,8 +421,9 @@ async def read_document(
     cache: dict[tuple[str, int], str],
     page_counts: dict[str, int],
     pool: ModelPool | None = None,
+    reserve: float = TRANSCRIBE_RESERVE_SEC,
 ) -> tuple[str, bool]:
-    """Read PDF text layers and transcribe scanned pages via the vision model."""
+    """Read PDF text layers and transcribe scanned pages via the vision model. `reserve`: seconds before `deadline` kept for the caller."""
     if extra := sorted(set(args) - {"path", "pages"}):
         return f"Error (read_document): tham số không hợp lệ: {', '.join(extra)}", False
     raw_path = args.get("path")
@@ -486,9 +488,13 @@ async def read_document(
 
     transcribed: set[str] = set()
     if scan_jobs:
+        # Tệp đứng một mình thường là quy chế, bảng tra; đọc trước bộ hồ sơ nhiều tệp cùng kiểu tên, phòng khi hết giờ giữa chừng.
+        kind = lambda path: re.sub(r"\d+", "#", path)
+        size = Counter(kind(path) for path in {j[0] for j in scan_jobs})
+        scan_jobs.sort(key=lambda j: size[kind(j[0])])
         batches = [scan_jobs[i : i + PAGES_PER_CALL] for i in range(0, len(scan_jobs), PAGES_PER_CALL)]
         batch_results = await asyncio.gather(
-            *(_transcribe_batch(sem, environment, client, model, trajectory, deadline - TRANSCRIBE_RESERVE_SEC, batch, pool or ModelPool([model])) for batch in batches)
+            *(_transcribe_batch(sem, environment, client, model, trajectory, deadline - reserve, batch, pool or ModelPool([model])) for batch in batches)
         )
         for res_map in batch_results:
             for (pdf_path, p), text in res_map.items():

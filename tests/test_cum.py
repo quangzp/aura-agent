@@ -75,12 +75,12 @@ def test_it_tep_mot_cum():
     assert id_viec(c) == [["V1"], ["V2", "V3", "V4", "V5"]]  # không có phần mềm thì ghi tệp thuộc luôn phần tính
 
 
-def test_chua_doc_thi_khong_duoc_bo():
+def test_tep_sot_thi_giao_luon():
     """Bài nhật ký thật: model gạt phiếu chưa đọc với lý do đoán theo tên."""
     ds = nhat_ky()
-    ds[0]["tep"] = ["F4"]
+    ds[0]["tep"], ds[1]["tep"] = ["F4"], ["F1"]
     c = chia(ds, khong_dung={"F2": "phiếu không liên quan"})
-    assert not c.khong_dung and c.cum[0].tep == ["F4", "F2"] and not c.chua_nhan
+    assert c.cum[0].tep == ["F4", "F2"] and "F3" in c.cum[1].tep and not c.chua_nhan
     c = chia([v("V1", "tinh", ["F1", "F3", "F4"], ra=["tong", "theo_dv", "su_co"])])
     assert id_viec(c) == [["DS"], ["V1"]] and c.cum[1].cho == ["C1"]
     c = chia([v("V1", "doc", ["F3"]), *nhat_ky()[1:]])
@@ -92,6 +92,9 @@ def test_bang_khong_qua_tay_nguoi_doc():
     ds[0]["tep"], ds[1]["tep"] = ["F2", "F3", "F4"], ["F1"]
     c = chia(ds)
     assert "F3" in c.cum[1].tep and "F2" not in c.cum[1].tep
+    # Quy định cũng vậy: người tính phải thấy nguyên văn, không qua bản tóm của người đọc.
+    ds[0]["tep"], ds[1]["tep"] = ["F1", "F2", "F4"], ["F3"]
+    assert "F1" in chia(ds).cum[1].tep
 
 
 def test_doc_chung_mot_lan():
@@ -107,10 +110,10 @@ def test_viec_doc_lap_thi_tach():
 
 
 def test_loi_va_chua_nhan():
-    c = chia([v("V1", "tính", ["F2", "F99"], ["V9"], ["tong"], ["Q01"])], khong_dung={"F3": "nhật ký ngày khác", "F77": "?"})
+    c = chia([v("V1", "tính", ["F2", "F99"], ["V9"], ["tong"], ["Q01"])])
     chu = " | ".join(c.loi)
     assert "`loai`" in chu and "F99" in chu and "V9" in chu and "theo_dv, su_co" in chu and "Q01" not in chu
-    assert c.chua_nhan == ["theo_dv", "su_co"] and c.cum[0].tep == ["F1", "F4"] and list(c.khong_dung) == ["F3"]
+    assert c.chua_nhan == ["theo_dv", "su_co"] and {f for x in c.cum for f in x.tep} == {"F1", "F2", "F3", "F4"}
 
 
 def test_vong():

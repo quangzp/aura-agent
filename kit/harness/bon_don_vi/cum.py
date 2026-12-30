@@ -69,7 +69,6 @@ class ChiaCum:
     ho: dict[str, Ho]
     loi: list[str] = field(default_factory=list)
     chua_nhan: list[str] = field(default_factory=list)  # tệp, quy định, phần đầu ra không việc nào nhận
-    khong_dung: dict[str, str] = field(default_factory=dict)
 
     def json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False, indent=1)
@@ -103,12 +102,11 @@ Thường có 2 tới 6 việc. Đừng tách những bước nhỏ nối tiếp
 
 ## Trả về đúng một JSON
 {{"viec": [{{"id": "V1", "loai": "doc | tinh | ghi", "lam": "một câu: làm gì, ra bảng hay kết quả gì",
-  "tep": ["F2"], "dung": ["id việc cho kết quả mà việc này cần"], "quy_dinh": ["#Q01"], "ra": ["phần đầu ra, để [] nếu là kết quả trung gian"]}}],
-"khong_dung": {{"F9": "vì sao chắc chắn không cần"}}}}
+  "tep": ["F2"], "dung": ["id việc cho kết quả mà việc này cần"], "quy_dinh": ["#Q01"], "ra": ["phần đầu ra, để [] nếu là kết quả trung gian"]}}]}}
 
 - `tep`: chỉ dùng mã F trong danh sách tệp. Tệp chứa quy định cũng ghi mã F của nó cho việc phải áp dụng.
 - `quy_dinh`: mã mục trong phần dữ liệu. Một quy định dùng cho nhiều việc thì ghi ở mọi việc đó.
-- `khong_dung`: chỉ ghi khi nội dung cho thấy rõ là không liên quan. Tên tệp nghe lạ chưa phải lý do; chưa chắc thì gắn cho việc gần nhất.
+- Mỗi mã F phải thuộc ít nhất một việc, kể cả tệp trông như không liên quan: gắn cho việc gần nhất, người làm đọc rồi mới quyết định bỏ.
 
 ## Đề bài
 {de}
@@ -158,8 +156,8 @@ def truong_json(de: str) -> list[str]:
     return list(dict.fromkeys(ra))
 
 
-def doc_viec(data: dict[str, Any], mem: Memory, ho: dict[str, Ho], de: str) -> tuple[list[Viec], dict[str, str], list[str]]:
-    """Khung model điền → (việc, thứ không dùng, lỗi). Chỗ trỏ sai thì bỏ và báo."""
+def doc_viec(data: dict[str, Any], mem: Memory, ho: dict[str, Ho], de: str) -> tuple[list[Viec], list[str]]:
+    """Khung model điền → (việc, lỗi). Chỗ trỏ sai thì bỏ và báo."""
     loi: list[str] = []
     viec: dict[str, Viec] = {}
     tho = [v for v in data.get("viec") or [] if isinstance(v, dict)] if isinstance(data.get("viec"), list) else []
@@ -187,14 +185,14 @@ def doc_viec(data: dict[str, Any], mem: Memory, ho: dict[str, Ho], de: str) -> t
         if x.loai == "doc" and x.tep and not any(ho[f].phai_doc for f in x.tep):
             x.loai = "tinh"
     for x in viec.values():
-        # Bảng số liệu không đi qua tay người đọc: chép lại có thể sai, phần tính mở thẳng tệp gốc.
-        if x.loai == "doc" and (bang := [f for f in x.tep if not ho[f].phai_doc]):
+        # Bảng số liệu và quy định không đi qua tay người đọc: chép lại có thể sai, tóm tắt thì rơi điều khoản. Phần tính nhận thẳng bản gốc.
+        if x.loai == "doc" and (bang := [f for f in x.tep if not ho[f].phai_doc or la_quy_dinh(ho[f], mem)]):
             for y in viec.values():
                 if y.loai == "tinh" and x.id in y.dung:
                     y.tep = list(dict.fromkeys([*y.tep, *bang]))
     ds = list(viec.values())
     if not ds:
-        return [], {}, ["không có việc nào"]
+        return [], ["không có việc nào"]
     if _co_vong({x.id: set(x.dung) for x in ds}):
         loi.append("các việc cần kết quả của nhau thành vòng: `dung` chỉ được trỏ tới việc làm trước")
         truoc: set[str] = set()
@@ -204,30 +202,29 @@ def doc_viec(data: dict[str, Any], mem: Memory, ho: dict[str, Ho], de: str) -> t
     ke = " ".join(r for x in ds for r in x.ra)
     if sot := [t for t in truong_json(de) if not re.search(rf"(?<!\w){re.escape(t)}(?!\w)", ke)]:
         loi.append(f"phần đầu ra chưa việc nào nhận trong `ra`: {', '.join(sot)}")
-    bo = data.get("khong_dung")
-    bo = {str(k): str(v) for k, v in bo.items() if k in ho} if isinstance(bo, dict) else {}
-    # Chưa đọc thì không ai biết nó có liên quan hay không; lý do model đưa ra khi đó là đoán theo tên.
-    return ds, {k: v for k, v in bo.items() if not chua_doc(ho[k], mem)}, loi
+    return ds, loi
 
 
-def chua_doc(h: Ho, mem: Memory) -> bool:
-    return any("CHƯA" in mem.nguon[n].trang_thai for n in h.nguon)
+def la_quy_dinh(h: Ho, mem: Memory) -> bool:
+    return len(h.nguon) == 1 and any(m.nguon == h.nguon[0] and m.loai in ("quy_dinh", "ngoai_le", "dinh_nghia") for m in mem.muc.values())
 
 
-def giao_tep_sot(viec: list[Viec], ho: dict[str, Ho], khong_dung: dict[str, str]) -> None:
-    """Tệp phải đọc mà không việc nào nhận: giao cho việc đọc đang có, hoặc lập một việc đọc mà mọi phép tính đều chờ."""
-    co = {f for x in viec for f in x.tep} | khong_dung.keys()
-    if not (sot := [h.ma for h in ho.values() if h.phai_doc and h.ma not in co]):
-        return
+def giao_tep_sot(viec: list[Viec], ho: dict[str, Ho]) -> None:
+    """Tệp không việc nào nhận thì giao luôn, không hỏi model có bỏ được không: lý do bỏ của nó hay là đoán theo tên.
+
+    Tệp phải đọc thì giao cho việc đọc đang có, hoặc lập một việc đọc mà mọi phép tính đều chờ. Tệp script mở được thì giao cho phần tính.
+    """
+    co = {f for x in viec for f in x.tep}
     doc = [x for x in viec if x.loai == "doc"]
-    if doc:
-        nhan = max(doc, key=lambda x: (not x.dung, len(x.tep)))
-        nhan.tep += sot
-    else:
-        nhan = Viec("DS", "doc", "Đọc các tệp chưa rõ có liên quan không, ghi lại điều ảnh hưởng tới kết quả", sot)
+    tinh = [x for x in viec if x.loai == "tinh"] or doc or viec
+    phai_doc = [h.ma for h in ho.values() if h.phai_doc and h.ma not in co]
+    max(tinh, key=lambda x: len(x.tep)).tep += [h.ma for h in ho.values() if not h.phai_doc and h.ma not in co]
+    if phai_doc and doc:
+        max(doc, key=lambda x: (not x.dung, len(x.tep))).tep += phai_doc
+    elif phai_doc:
         for x in viec:
-            x.dung.append(nhan.id)
-        viec.insert(0, nhan)
+            x.dung.append("DS")
+        viec.insert(0, Viec("DS", "doc", "Đọc các tệp chưa rõ có liên quan không, ghi lại điều ảnh hưởng tới kết quả", phai_doc))
 
 
 def _co_vong(cho: dict[str, set[str]]) -> bool:
@@ -333,18 +330,18 @@ def _quy_dinh_le(h: Ho) -> bool:
 
 def chia(data: dict[str, Any], mem: Memory, de: str, ho: dict[str, Ho] | None = None) -> ChiaCum:
     ho = ho or gom_ho(mem)
-    viec, khong_dung, loi = doc_viec(data, mem, ho, de)
+    viec, loi = doc_viec(data, mem, ho, de)
     if viec:
-        giao_tep_sot(viec, ho, khong_dung)
+        giao_tep_sot(viec, ho)
     co_tep = {f for x in viec for f in x.tep}
     co_qd = {q for x in viec for q in x.quy_dinh}
     ke = " ".join(r for x in viec for r in x.ra)
     # Tệp đã giao cho việc nào thì quy định bóc từ tệp đó coi như việc ấy đã nhận.
     nguon_co = {n for f in co_tep for n in ho[f].nguon}
-    chua = [f for f in ho if f not in co_tep and f not in khong_dung]
+    chua = [f for f in ho if f not in co_tep]
     chua += [m.ma for m in mem.muc.values() if m.loai in PHAI_GAN and not m.bi_thay_boi and m.ma not in co_qd and m.nguon not in nguon_co]
     chua += [t for t in truong_json(de) if not re.search(rf"(?<!\w){re.escape(t)}(?!\w)", ke)]
-    return ChiaCum(gom(tach_doc_chung(viec, ho), ho) if viec else [], ho, loi, chua, khong_dung)
+    return ChiaCum(gom(tach_doc_chung(viec, ho), ho) if viec else [], ho, loi, chua)
 
 
 async def lap_cum(
@@ -357,7 +354,7 @@ async def lap_cum(
     if (data := await goi_json(client, noi_dung=nhac, **goi)) is None:
         return None
     ra = chia(data, mem, de, ho)
-    if can_sua := ra.loi + ([f"tệp chưa việc nào nhận: {', '.join(sot)}"] if (sot := [f for f in ra.chua_nhan if f in ho]) else []):
+    if can_sua := ra.loi:
         sua = f"{nhac}\n\n## Bản bạn vừa tách\n{json.dumps(data, ensure_ascii=False)}\n\n## Phải sửa\n" + "\n".join(f"- {x}" for x in can_sua) + "\n\nTrả về lại toàn bộ JSON đã sửa, giữ nguyên phần không lỗi."
         if (moi := await goi_json(client, noi_dung=sua, **goi)) is not None:
             r2 = chia(moi, mem, de, ho)
