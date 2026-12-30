@@ -12,6 +12,7 @@ import zipfile
 from fractions import Fraction
 
 TEP_BANG_TRA = "/tmp/bang_tra.json"
+TEP_CHU_CHEP = "/tmp/chu_chep.json"
 HONG = "\ufffd"
 
 
@@ -21,6 +22,21 @@ def doc_bang_tra(tep=TEP_BANG_TRA):
     """{tên bảng: {khóa: giá trị}} của các bảng "khóa = giá trị" đã tách từ tài liệu."""
     with open(tep, encoding="utf-8") as f:
         return json.load(f)
+
+
+def doc_chu(tep):
+    """Chữ của một tệp bất kỳ: txt, csv, docx, xlsx, eml, html, gz, PDF, và cả bản scan hay ảnh đã được chép chữ lúc đầu bài."""
+    tep = os.path.abspath(tep)
+    if os.path.exists(TEP_CHU_CHEP):
+        with open(TEP_CHU_CHEP, encoding="utf-8") as f:
+            co = json.load(f)
+        if tep in co:
+            return co[tep][1]
+    import doc  # cùng thư mục
+    chu = doc.doc(tep)
+    if chu.startswith(("[ảnh:", "[trang ", "[tệp nhị phân")):
+        raise ValueError(f"{tep}: {chu.splitlines()[0]}")
+    return chu
 
 
 def giai_ma(data, bang):

@@ -36,6 +36,21 @@ def test_ten_bang(d):
         cb.doc_bang_tra = cu
 
 
+def test_doc_chu(d):
+    """Bản scan đã chép thì trả chữ đã chép; tệp không có chữ thì báo lỗi, không trả chuỗi rỗng."""
+    import json
+    cu, cb.TEP_CHU_CHEP = cb.TEP_CHU_CHEP, str(d / "chep.json")
+    try:
+        (d / "a.txt").write_text("Điều 1", encoding="utf-8")
+        for ten in ("b.png", "c.png"):
+            (d / ten).write_bytes(b"\x89PNG")
+        assert cb.doc_chu(d / "a.txt") == "Điều 1" and "b.png" in loi(cb.doc_chu, d / "b.png")
+        (d / "chep.json").write_text(json.dumps({str(d / "b.png"): ["/tmp/chu/b.txt", "Quyền | ✗"]}), encoding="utf-8")
+        assert cb.doc_chu(d / "b.png") == "Quyền | ✗" and "c.png" in loi(cb.doc_chu, d / "c.png")
+    finally:
+        cb.TEP_CHU_CHEP = cu
+
+
 def test_doc_csv(d):
     p = d / "a.csv"
     p.write_bytes("\ufeffma,ten\n1,An\n\n2,\"Bình\nMinh\"\n3\n4, x ,y\n".encode())

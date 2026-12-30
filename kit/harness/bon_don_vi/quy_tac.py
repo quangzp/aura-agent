@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import openai
 
 from .. import verify
-from . import lap_tinh
+from . import huong_dan, lap_tinh
 from .thu_nguon import BANG_XET, DU_LIEU, chay
 
 if TYPE_CHECKING:
@@ -127,6 +127,7 @@ LOI_NHAC_TEP = """Viết MỘT script Python hoàn chỉnh làm trọn công vi�
 - Làm đúng từng vế của đề và quy định, cả ngoại lệ và thứ tự trước sau. Tính trên list dict trong bộ nhớ, mỗi dòng giữ số dòng gốc của nó; tính xong hết mới ghi. Đề có nhiều việc nối nhau thì mỗi việc sửa thẳng vào dòng trong bộ nhớ, để việc sau thấy giá trị mới.
 - Dữ kiện nằm trong lời văn (thư, thông báo, mô tả dài) thì bạn tự đọc rồi ghi sẵn vào hằng số kèm mã hoặc số dòng, tên riêng chép đủ như trong bài; đừng viết regex tách câu. Hằng số chỉ ghi sự việc (ai, chức vụ, ngày, việc gì, cho mã nào, thời hạn, hạn mức), đừng ghi sẵn kết luận: quy định đòi điều kiện gì về người, ngày, số tiền, thư sau thay thư trước thì code xét từng điều kiện. Bài chỉ đọc rồi chép thì script không cần phần tính.
 - Chữ gõ tay thì xét theo nghĩa cả câu, không dò từ khóa. Gặp giá trị ngoài dự liệu thì raise, đừng bỏ qua.
+- Chữ của docx, PDF, bản scan, ảnh thì lấy bằng `doc_chu(tệp)`, không mở bằng open() và không dùng pdftotext. Nhiều tệp cùng loại thì duyệt cả thư mục, xét cả các cách viết khác nhau đã in ở dưới; tệp nào không tìm thấy mã, ngày hay dấu cần tìm thì raise kèm tên tệp và chữ của nó, không đếm rồi bỏ qua.
 - Sửa một bảng tính có sẵn thì giữ nguyên mọi sheet và ô khác: dùng `sua_xlsx`, vì `ghi_xlsx` tạo tệp mới chỉ có một sheet. Số thì ghi kiểu số, không ghi thành chữ.
 - Tên biến chỉ gồm chữ, số, gạch dưới (không có %). Định nghĩa hàm trước khi gọi. Cuối cùng in: số dòng đã đọc, số dòng bị loại theo từng lý do, và kết quả đã ghi.
 Code gọn, ghi chú ngắn, không viết lời suy nghĩ. Chỉ trả về một khối ```python.
@@ -138,6 +139,9 @@ Code gọn, ghi chú ngắn, không viết lời suy nghĩ. Chỉ trả về m�
 {quy_dinh}
 
 {thu_vien}
+
+## Tệp trong container
+{ds_tep}
 
 ## Dữ liệu
 {du_lieu}
@@ -221,7 +225,7 @@ def la_bai_tep(mem: Memory, plan: Plan, buoc: Buoc) -> bool:
 
 async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnvironment, deadline: float) -> str | None:
     """Lời nhắc viết trọn script cho bài chỉ có tệp; None nếu dữ liệu quá dài để đưa hết."""
-    from .thuc_thi import _nap_thu_vien
+    from .thuc_thi import _liet_ke, _nap_thu_vien
 
     thu_vien = await _nap_thu_vien(environment, deadline)  # chưa bước nào trước đó đưa co_ban.py vào container
     ma_de = next(iter(mem.nguon), None)
@@ -233,6 +237,11 @@ async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnviro
     if len(ra["chu"]) > TRAN_BANG:
         return None
     ma_bang = {n.ma for n in mem.nguon.values() if n.loai == "bảng"}
+    ds_tep = (await _liet_ke(environment, deadline))[0]
+    if huong_dan.SAO_LUU in huong_dan.chon(de, []):
+        thu_vien += "\n\n" + huong_dan.SAO_LUU
+    if co := [f"{n.ma} = {n.ten}" for n in mem.nguon.values() if n.ma not in ma_bang and n.ma != ma_de]:
+        ds_tep += "\nMã nguồn ghi ở từng mục quy định: " + "; ".join(co)
     quy_dinh = "\n\n".join(m.day_du() for m in mem.muc.values() if not m.bi_thay_boi and m.nguon != ma_de and m.nguon not in ma_bang)
     khung = KHUNG.format(khung="\n".join(ra["khung"])) if ra["khung"] else ""
     # Nhiều tệp chữ cùng thư mục là hộp thư, tập biên bản: thiếu một cái là sai một mục mà không ai thấy.
@@ -240,10 +249,12 @@ async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnviro
     for n in mem.nguon.values():
         if n.loai == "văn bản" and n.ma != ma_de:
             thu_muc.setdefault(n.ten.rpartition("/")[0], []).append(n.ten.rpartition("/")[2])
-    if thu := [t for ds in thu_muc.values() if len(ds) >= 4 for t in sorted(ds)]:
+    # Thư mục lẫn cả PDF, ảnh là kho tài liệu để script duyệt, không phải hộp thư.
+    lan = {n.ten.rpartition("/")[0] for n in mem.nguon.values() if n.loai in ("pdf", "ảnh")}
+    if thu := [t for tm, ds in thu_muc.items() if tm not in lan and len(ds) >= 4 for t in sorted(ds)]:
         khung += KHUNG_THU.format(dong="\n".join(DONG_THU.format(tep=json.dumps(t, ensure_ascii=False)) for t in thu))
     return LOI_NHAC_TEP.format(
-        tep=", ".join(tep), de=de.strip(), quy_dinh=quy_dinh or "Nằm cả trong đề bài.", thu_vien=thu_vien, du_lieu=ra["chu"], khung=khung,
+        tep=", ".join(tep), de=de.strip(), quy_dinh=quy_dinh or "Nằm cả trong đề bài.", thu_vien=thu_vien, ds_tep=ds_tep, du_lieu=ra["chu"], khung=khung,
     )
 
 
@@ -396,8 +407,10 @@ async def lam(
 
 
 def soat_khung(nhac: str, script: str) -> list[str]:
-    """Chỗ trong khung mà script bỏ trống, bỏ sót, hoặc điền rồi không dùng."""
+    """Chỗ trong khung mà script bỏ trống, bỏ sót, hoặc điền rồi không dùng; tệp đọc sai cách."""
     loi = []
+    if m := re.search(r"""latin-?1|iso-8859-1|errors\s*=\s*['"](?:ignore|replace)['"]|pdftotext""", script):
+        loi.append(f"Script đọc tệp bằng `{m[0]}`: tệp không phải chữ sẽ ra rác hoặc trống mà không báo lỗi. Lấy chữ bằng `doc_chu(tệp)`, tệp nào thiếu thông tin thì raise.")
     try:
         cay = ast.parse(script)
     except SyntaxError:

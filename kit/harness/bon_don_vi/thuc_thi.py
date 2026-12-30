@@ -106,6 +106,7 @@ THU_VIEN = """## Thư viện `co_ban` (dùng ngay: `from co_ban import *`)
 Chỉ làm việc cơ học và không đoán: giá trị không rõ thì ValueError. Chọn bảng mã, chọn dòng, áp quy định là việc của script.
 - doc_csv(tệp, bang=None, ma="utf-8-sig", ngan="," (tệp .tsv là tab), tieu_de=True) -> list dict chuỗi nguyên văn, kèm `_tep` (tên tệp), `_dong` (số dòng trong tệp, dòng đầu = 1), `_loi` ("" nếu ổn; có byte không giải mã được hoặc lệch số ô thì nói rõ). `bang`: tên một bảng tra (phần đầu tên cũng được nếu chỉ khớp một bảng), để giải mã tệp không phải UTF-8.
 - doc_xlsx(tệp, sheet=None, vung="A10:G67", tieu_de=True) -> list dict giữ kiểu của ô, kèm `_dong`; ô trống là None. tieu_de=False thì khóa là "A", "B"... Hỏi cột không có (kể cả bằng .get) thì KeyError.
+- doc_chu(tệp) -> chữ của tệp bất kỳ: txt, docx, PDF, kể cả bản scan và ảnh PNG đã chép sẵn chữ; bảng trong bản scan có dạng "ô | ô | ô" mỗi dòng. Tệp chưa có chữ thì ValueError.
 - doc_bang_tra() -> {tên bảng: {khóa: giá trị}} đã tách từ tài liệu. giai_ma(bytes, "tên bảng") -> chữ, khớp 2 byte trước rồi 1 byte; byte lạ thành U+FFFD.
 - doi_ngay(x, thu_tu="dmy") -> datetime.date từ 05/03/2026, 5-3-2026, 2026-03-05 hoặc ô ngày; ngày không có thật thì ValueError.
 - doi_thang(x) -> chữ "YYYY-MM" từ 3/2026, T03/2026, Tháng 3/2026, tháng 3 năm 2026, ô ngày. So tháng trước sau thì phải đổi rồi mới so: chữ "09/2026" lại lớn hơn "02/2027".

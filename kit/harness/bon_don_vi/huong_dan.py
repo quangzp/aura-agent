@@ -33,11 +33,16 @@ NHIEU = """## Nhiều tệp
 - Tệp nào script tìm không thấy mã, dấu hay ngày cần tìm thì in tên tệp đó ra và xem lại; không ngầm coi là đạt."""
 
 
+SAO_LUU = """## Sao lưu, phiên bản
+- Trạng thái tại một mốc = MỘT bản toàn phần hợp lệ mới nhất trước mốc, cộng lần lượt các gói gia tăng nối tiếp chính bản đó. Bản toàn phần mới thay hết những gì có trước nó: không chồng nhiều bản toàn phần hay gói của chuỗi khác lên nhau.
+- Một mắt xích bị loại thì mọi gói nối sau nó trong chuỗi cũng bị loại."""
+
+
 def chon(de: str, tep: Iterable[str]) -> list[str]:
     """Các đoạn hướng dẫn hợp với bài. `tep`: tệp đầu vào có trong container; tệp kết quả hay tệp trên web thì lấy theo lời đề."""
     tep = list(tep)
     duoi = {p.rsplit(".", 1)[-1].lower() for p in tep if "." in p.rsplit("/", 1)[-1]}
     duoi |= {d.lower() for d in re.findall(r"\.(xlsx|pdf|png|jpe?g)\b", de, re.I)}
     return [
-        doan for doan, can in ((BANG_TINH, "xlsx" in duoi), (PDF, "pdf" in duoi), (ANH, bool(duoi & _ANH)), (NHIEU, len(tep) >= NHIEU_TEP)) if can
+        doan for doan, can in ((BANG_TINH, "xlsx" in duoi), (PDF, "pdf" in duoi), (ANH, bool(duoi & _ANH)), (NHIEU, len(tep) >= NHIEU_TEP), (SAO_LUU, bool(re.search(r"sao lưu|backup", de, re.I)))) if can
     ]

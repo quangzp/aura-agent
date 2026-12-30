@@ -228,6 +228,11 @@ assert nhac.count('    {"tep": "thu_') == 5, nhac
 du = "NGHIA_1 = {'a': 'x', 'b': 'y'}\nSU_VIEC = [" + ", ".join(f'{{"tep": "thu_{i}.txt"}}' for i in range(5)) + "]\nprint(NGHIA_1, SU_VIEC)\n"
 assert q.chua_ten("%_phat = 0.1\ny = 2 * %_phat\n") == "pt_phat = 0.1\ny = 2 * pt_phat\n" and q.chua_ten("a = b %_c\n") == "a = b %_c\n"
 assert q.soat_khung(nhac, du) == []
+assert "doc_chu" in q.soat_khung(nhac, du + "x = open('a.png', encoding='latin-1').read()")[0]
+# Tệp chữ nằm lẫn với PDF, ảnh là kho tài liệu: không bắt điền bảng thư.
+hop.them_nguon("/app/files/hop_thu/ban_scan.pdf", "pdf")
+lan = asyncio.run(q.nhac_tep(hop, "khôi phục bản sao lưu", [RA], MayTep(), time.monotonic() + 60))
+assert '    {"tep": "thu_' not in lan and "ban_scan.pdf" in lan and "MỘT bản toàn phần" in lan and "MỘT bản toàn phần" not in nhac
 assert "'b'" in q.soat_khung(nhac, du.replace("'y'", "''"))[0]
 assert "thu_3" in q.soat_khung(nhac, du.replace("thu_3", "thu_0"))[0]
 assert "SU_VIEC" in q.soat_khung(nhac, du.replace(", SU_VIEC)", ")"))[0]
