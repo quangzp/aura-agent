@@ -175,22 +175,46 @@ print(json.dumps(ra))
 _LIET_KE = r"""
 import json, os, re, subprocess
 tep = sorted(os.path.join(d, f) for d, _, fs in os.walk("/app") if not d.startswith("/app/output") for f in fs)
-for p in tep[:40]:
-    them = ""
-    if p.lower().endswith(".pdf"):
+try:
+    chep = json.load(open("/tmp/chu_chep.json", encoding="utf-8"))
+except Exception:
+    chep = {}
+dong = []  # [đường dẫn, byte, nhãn, tệp chữ]
+for i, p in enumerate(tep):
+    them, ra = "", ""
+    if p in chep and os.path.exists(chep[p][0]):
+        them, ra = "chữ chép từ bản scan", chep[p][0]
+    elif p.lower().endswith(".pdf") and i < 200:
         ra = "/tmp/chu/" + os.path.relpath(p, "/app").replace("/", "_") + ".txt"
         os.makedirs("/tmp/chu", exist_ok=True)
         subprocess.run(["pdftotext", "-layout", p, ra], capture_output=True, timeout=10)
-        co = os.path.exists(ra) and len(open(ra, encoding="utf-8", errors="replace").read().split()) > 20
-        them = f"; chữ đã tách: {ra}" if co else "; bản scan, đọc bằng read_document"
+        if os.path.exists(ra) and len(open(ra, encoding="utf-8", errors="replace").read().split()) > 20:
+            them = "chữ đã tách"
+        else:
+            # Tệp chữ trống dễ làm script tưởng là đã đọc.
+            if os.path.exists(ra):
+                os.remove(ra)
+            them, ra = "bản scan, đọc bằng read_document", ""
     elif p.lower().endswith((".csv", ".txt", ".json", ".md", ".tsv", ".xml", ".html")):
         try:
             open(p, "rb").read().decode("utf-8")
         except UnicodeDecodeError:
-            them = "; KHÔNG phải UTF-8: mở dạng bytes, chữ hiện ở terminal hay trong phần dữ liệu không phải chữ thật"
-    print(f"- {p} ({os.path.getsize(p)} byte{them})")
-if len(tep) > 40:
-    print(f"(và {len(tep) - 40} tệp nữa)")
+            them = "KHÔNG phải UTF-8: mở dạng bytes, chữ hiện ở terminal hay trong phần dữ liệu không phải chữ thật"
+    dong.append([p, os.path.getsize(p), them, ra])
+# Nhiều tệp cùng kiểu tên thì gộp một dòng.
+nhom = {}
+for d in dong:
+    nhom.setdefault((os.path.dirname(d[0]) + "/" + re.sub(r"\d+", "#", os.path.basename(d[0])), d[2]), []).append(d)
+in_ra = []
+for (mau, them), ds in nhom.items():
+    if len(ds) >= 4:
+        chu = f": {ds[0][3][:-len(os.path.basename(ds[0][0])) - 4]}{os.path.basename(mau)}.txt" if ds[0][3] else ""
+        in_ra.append(f"- {mau}: {len(ds)} tệp, # là {', '.join('_'.join(re.findall(chr(92) + 'd+', os.path.basename(d[0]))) for d in ds[:60])}" + (f" ({them}{chu})" if them else ""))
+    else:
+        in_ra += [f"- {p} ({b} byte{'; ' + t if t else ''}{': ' + r if r else ''})" for p, b, t, r in ds]
+print("\n".join(in_ra[:40]))
+if len(in_ra) > 40:
+    print(f"(và {len(in_ra) - 40} dòng nữa)")
 
 def bang_tra(chu):
     # Bảng là các dòng gồm toàn ô "khóa = giá trị" nằm dưới một dòng tiêu đề, có thể qua trang.

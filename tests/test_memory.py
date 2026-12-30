@@ -387,6 +387,49 @@ def test_duoi_la():
         assert q("b.bin")["loai"] == q("c.dat")["loai"] == "khac"
 
 
+def test_chu_chep_thanh_tep():
+    """Chữ chép từ bản scan và ảnh thành tệp cho script đọc; bản scan chưa chép được thì không để lại tệp chữ trống."""
+    import shutil
+    from harness.bon_don_vi import thuc_thi as tt
+
+    class Vo:
+        async def exec(self, lenh, timeout_sec=0):
+            r = subprocess.run(["bash", "-c", lenh], capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+            return NS(stdout=r.stdout, stderr=r.stderr, return_code=0)
+
+        async def upload_file(self, a, b):
+            shutil.copy(a, b)
+
+    goc = mm.THU_MUC_CHU, mm.CHU_CHEP
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            mm.THU_MUC_CHU, mm.CHU_CHEP = f"{d}/chu", f"{d}/chu_chep.json"
+            app = Path(d) / "app"
+            (app / "files").mkdir(parents=True)
+            trang = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]>>endobj\ntrailer<</Root 1 0 R>>"
+            for i in range(1, 7):
+                (app / f"files/phieu_{i:02d}.pdf").write_bytes(trang)
+            (app / "files/bang.png").write_bytes(b"x")
+            chu = {f"{app}/files/phieu_{i:02d}.pdf": f"Phiếu {i}\n\fHiệu lực | ✗ 'a' \"b\"" for i in range(1, 6)} | {f"{app}/files/bang.png": "Tên | ✓"}
+            ten = mm.tep_chu
+            mm.tep_chu = lambda p: f"{d}/chu/{p.removeprefix(f'{app}/').replace('/', '_')}.txt"
+            try:
+                asyncio.run(mm._ghi_chu_chep(Vo(), chu, time.monotonic() + 30))
+            finally:
+                mm.tep_chu = ten
+            assert Path(f"{d}/chu/files_phieu_03.pdf.txt").read_text(encoding="utf-8") == chu[f"{app}/files/phieu_03.pdf"]
+            ma = tt._LIET_KE.replace('"/app"', f'"{app}"').replace("/tmp/chu", f"{d}/chu")
+            for _ in range(2):  # bước sau liệt kê lại vẫn còn chữ đã chép
+                ra = subprocess.run([sys.executable, "-c", ma], capture_output=True, text=True).stdout
+                assert f"files/phieu_#.pdf: 5 tệp, # là 01, 02, 03, 04, 05 (chữ chép từ bản scan: {d}/chu/files_phieu_#.pdf.txt)" in ra, ra
+                assert "phieu_06.pdf (" in ra and "bản scan, đọc bằng read_document" in ra and f"bang.png (1 byte; chữ chép từ bản scan: {d}/chu/files_bang.png.txt)" in ra, ra
+                assert not Path(f"{d}/chu/files_phieu_06.pdf.txt").exists()
+        finally:
+            mm.THU_MUC_CHU, mm.CHU_CHEP = goc
+    assert mm.tep_chu("/app/files/con/a.pdf") == "/tmp/chu/files_con_a.pdf.txt"
+
+
 for ten, f in list(globals().items()):
     if ten.startswith("test_"):
         f()

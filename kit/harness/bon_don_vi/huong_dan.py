@@ -19,7 +19,7 @@ BANG_TINH = """## Bảng tính
 - Muốn biết công thức vừa ghi ra bao nhiêu: `soffice --headless --convert-to xlsx --outdir /tmp/tinh TỆP` rồi đọc bản trong /tmp/tinh; bản này chỉ để xem."""
 
 PDF = """## Tài liệu PDF
-- PDF có chữ thì đã tách sẵn ra /tmp/chu, script đọc ở đó. Bản scan thì dùng `read_document`, nhiều tệp thì đưa cả thư mục.
+- Chữ của PDF, kể cả bản scan đã chép, nằm trong /tmp/chu như danh sách tệp ghi: script đọc ở đó, không chạy pdftotext và không đọc lại từng tệp. Chỉ tệp ghi là chưa có chữ mới dùng `read_document`, nhiều tệp thì đưa cả thư mục.
 - Đọc đủ các trang và phụ lục đề nhắc tới. Có nhiều phiên bản của một quy định thì xem ngày hiệu lực và bản nào thay bản nào.
 - Trang scan có chỗ khó đọc thì xuất ảnh lớn hơn rồi xem bằng `view_image`: `pdftoppm -r 200 -png -f 3 -l 3 TỆP /tmp/trang` (ở đây là trang 3)."""
 
@@ -29,7 +29,8 @@ ANH = """## Ảnh
 
 NHIEU = """## Nhiều tệp
 - Xử lý cả loạt bằng một script, không mở từng tệp. Cần đọc cả thư mục thì `python3 /tmp/cong_cu/doc.py THƯ_MỤC`, chữ từng tệp được lưu trong /tmp/doc_chu.
-- Tên tệp không cho biết nội dung: phân loại theo nội dung. Làm xong đếm lại số tệp nguồn và số tệp kết quả."""
+- Tên tệp không cho biết nội dung: phân loại theo nội dung. Làm xong đếm lại số tệp nguồn và số tệp kết quả.
+- Tệp nào script tìm không thấy mã, dấu hay ngày cần tìm thì in tên tệp đó ra và xem lại; không ngầm coi là đạt."""
 
 
 def chon(de: str, tep: Iterable[str]) -> list[str]:

@@ -41,6 +41,9 @@ TRAN_MAP = 1_200
 # Số nguồn được model bóc tách và số ảnh được chép chữ lúc đầu; phần còn lại chỉ tách bằng code.
 MAX_NGUON_MODEL = 8
 MAX_ANH = 6
+# Chữ của PDF và ảnh dạng tệp, để script đọc. CHU_CHEP ghi tệp nào là chữ chép từ bản scan.
+THU_MUC_CHU = "/tmp/chu"
+CHU_CHEP = "/tmp/chu_chep.json"
 # Nhiều ảnh hơn thế thì chép cả loạt, mỗi request vài ảnh, tới hạn này.
 MAX_ANH_LOAT = 60
 NHIEU_SCAN = 3
@@ -127,6 +130,8 @@ class Memory:
         # Dữ liệu phần mềm đã được code tải sẵn (thu_nguon.py), và những chỗ chưa tải được.
         self.da_tai = False
         self.thieu: list[str] = []
+        # Chữ đã chép trọn từ bản scan và ảnh, theo đường dẫn tệp gốc.
+        self.chu_chep: dict[str, str] = {}
         self.tran_nho = TRAN_DUA_HET
         self.tran_goi = dict(TRAN_GOI)
         # Những lần đơn vị khác phải xin thêm, để biết gói chọn thiếu gì.
@@ -449,6 +454,26 @@ async def chep_nhieu(environment: BaseEnvironment, thu_muc: str, duong_dan: list
     return ra
 
 
+def tep_chu(duong_dan: str) -> str:
+    """Tệp chữ ứng với một PDF hay ảnh trong /app."""
+    return f"{THU_MUC_CHU}/{duong_dan.removeprefix('/app/').strip('/').replace('/', '_')}.txt"
+
+
+async def _ghi_chu_chep(environment: BaseEnvironment, chu_chep: dict[str, str], deadline: float) -> None:
+    """Ghi chữ đã chép từ bản scan và ảnh thành tệp, để script tra được mà không phải đọc lại bằng model."""
+    if not chu_chep:
+        return
+    with tempfile.TemporaryDirectory() as d:
+        goc = Path(d) / "chu_chep.json"
+        goc.write_text(json.dumps({p: [tep_chu(p), chu] for p, chu in chu_chep.items()}, ensure_ascii=False), encoding="utf-8")
+        try:
+            await environment.exec(f"mkdir -p {THU_MUC_CHU}", timeout_sec=10)
+            await asyncio.wait_for(environment.upload_file(goc, CHU_CHEP), max(5, min(20, deadline - time.monotonic())))
+            await environment.exec(f"python3 -c 'import json\nfor r, c in json.load(open(\"{CHU_CHEP}\", encoding=\"utf-8\")).values(): open(r, \"w\", encoding=\"utf-8\").write(c)'", timeout_sec=15)
+        except Exception:
+            pass  # không ghi được thì thực thi tự đọc bằng công cụ
+
+
 async def dung_memory(
     environment: BaseEnvironment, instruction: str, *, client: AsyncOpenAI, pool: ModelPool, model: str,
     trajectory: TrajectoryLogger, deadline: float,
@@ -480,6 +505,8 @@ async def dung_memory(
                 n.nghi_ngo = "chữ chép từ bản scan, có thể sai"
                 if hong:
                     n.trang_thai = f"CHƯA ĐỌC trang {', '.join(map(str, hong))}"
+                else:
+                    mem.chu_chep[dd] = "\n\f".join(trang)
             return n, tach_cau(trang)
         if loai == "van_ban":
             return n, tach_cau([t["chu"]])
@@ -488,6 +515,7 @@ async def dung_memory(
                 n.trang_thai = "CHƯA ĐỌC"
                 return None
             n.nghi_ngo = "chữ chép từ ảnh, có thể sai"
+            mem.chu_chep[dd] = chu
             return n, tach_cau([chu])
         return None
 
@@ -545,6 +573,8 @@ async def dung_memory(
             nguon_tep[t["duong_dan"]].trang_thai = f"CHƯA ĐỌC, lỗi {type(k).__name__}"
         elif k is not None and k[1]:
             can_boc.append(k)
+
+    await _ghi_chu_chep(environment, mem.chu_chep, deadline)
 
     async def mot_nguon(i: int, n: Nguon, cau: list[Cau]) -> tuple[str, list[dict[str, Any]], list[dict[str, str]]]:
         if i >= MAX_NGUON_MODEL:
