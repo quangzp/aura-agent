@@ -4,6 +4,7 @@
 Dùng: python3 quet.py THƯ_MỤC [--nhu ĐƯỜNG_DẪN_GHI_RA]. Cần doc.py nằm cùng chỗ (hoặc ở ../cong_cu).
 Bảng do code đọc để model không phải chép số liệu.
 """
+import codecs
 import csv
 import datetime
 import gzip
@@ -180,6 +181,15 @@ def quet_tep(path):
         return {**t, "loai": "bang", "bang": bang_csv(path)}
     if low.endswith(VAN_BAN) or "." not in os.path.basename(low):
         return {**t, "loai": "van_ban", "chu": doc.doc(path)}
+    # Đuôi lạ (nhật ký xoay vòng .log.1, .bak, .rules) mà nội dung là chữ thì vẫn là văn bản.
+    with open(path, "rb") as f:
+        dau = f.read(8192)
+    if dau and b"\0" not in dau and not low.endswith(".zip"):
+        try:
+            codecs.getincrementaldecoder("utf-8")().decode(dau)
+            return {**t, "loai": "van_ban", "chu": doc.doc(path)}
+        except UnicodeDecodeError:
+            pass
     return {**t, "loai": "khac"}
 
 

@@ -41,6 +41,8 @@ TRAN_MAP = 1_200
 # Số nguồn được model bóc tách và số ảnh được chép chữ lúc đầu; phần còn lại chỉ tách bằng code.
 MAX_NGUON_MODEL = 8
 MAX_ANH = 6
+# Nhiều ảnh hơn thế thì chép cả loạt, mỗi request vài ảnh, tới hạn này.
+MAX_ANH_LOAT = 60
 NHIEU_SCAN = 3
 ANH_MOT_LUOT = 6
 MAX_ANH_BYTE = 4_000_000
@@ -480,7 +482,7 @@ async def dung_memory(
         if loai == "van_ban":
             return n, tach_cau([t["chu"]])
         if loai == "anh":
-            if not chep or t["kich_thuoc"] > MAX_ANH_BYTE or not (chu := await _chep_anh(environment, dd, **goi)):
+            if not (chu := chu_anh.get(dd) or (await _chep_anh(environment, dd, **goi) if chep and t["kich_thuoc"] <= MAX_ANH_BYTE else None)):
                 n.trang_thai = "CHƯA ĐỌC"
                 return None
             n.nghi_ngo = "chữ chép từ ảnh, có thể sai"
@@ -526,7 +528,15 @@ async def dung_memory(
             theo_nhom.setdefault(tuple(ds), []).append(c)
     mem.quan_he += [f"{', '.join(ds[:8])}{f' và {len(ds) - 8} bảng nữa' if len(ds) > 8 else ''} cùng có cột {', '.join(c)}" for ds, c in theo_nhom.items()]
 
-    anh = [t["duong_dan"] for t in tep if t["loai"] == "anh"][:MAX_ANH]
+    anh = [t["duong_dan"] for t in tep if t["loai"] == "anh" and t["kich_thuoc"] <= MAX_ANH_BYTE]
+    chu_anh: dict[str, str] = {}
+    if len(anh) > MAX_ANH:
+        try:
+            chu_anh = await chep_nhieu(environment, "/app", anh[:MAX_ANH_LOAT], **goi)
+        except Exception:
+            pass  # ảnh nào chưa có chữ thì chép riêng ở dưới, tới MAX_ANH
+        anh = [p for p in anh if p not in chu_anh]
+    anh = anh[:MAX_ANH]
     ket = await asyncio.gather(*(mot_tep(t, t["duong_dan"] in anh) for t in tep if t["loai"] != "bang"), return_exceptions=True)
     for t, k in zip([t for t in tep if t["loai"] != "bang"], ket):
         if isinstance(k, BaseException):

@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .boc_tach import goi_json
-from .plan import PHAI_GAN, _chuoi, _du_lieu
+from .plan import PHAI_GAN, _chuoi, _du_lieu, co_phan_mem
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI
@@ -176,10 +176,22 @@ def doc_viec(data: dict[str, Any], mem: Memory, ho: dict[str, Ho], de: str) -> t
             x.loai = "tinh"
         viec[x.id] = x
     for x in viec.values():
+        # Bài không có phần mềm thì "ghi" chỉ là ghi tệp kết quả.
+        if x.loai == "ghi" and not co_phan_mem(mem):
+            x.loai = "tinh"
         for ten, co in (("tep", ho), ("dung", viec), ("quy_dinh", mem.muc)):
             if la := [k for k in getattr(x, ten) if k not in co or k == x.id]:
                 loi.append(f"{x.id}: `{ten}` có mã không tồn tại: {', '.join(la)}")
             setattr(x, ten, list(dict.fromkeys(k for k in getattr(x, ten) if k in co and k != x.id)))
+        # Nhật ký, bảng, cấu hình do script đọc: không phải việc đọc hiểu, để chung với phần tính.
+        if x.loai == "doc" and x.tep and not any(ho[f].phai_doc for f in x.tep):
+            x.loai = "tinh"
+    for x in viec.values():
+        # Bảng số liệu không đi qua tay người đọc: chép lại có thể sai, phần tính mở thẳng tệp gốc.
+        if x.loai == "doc" and (bang := [f for f in x.tep if not ho[f].phai_doc]):
+            for y in viec.values():
+                if y.loai == "tinh" and x.id in y.dung:
+                    y.tep = list(dict.fromkeys([*y.tep, *bang]))
     ds = list(viec.values())
     if not ds:
         return [], {}, ["không có việc nào"]
@@ -193,7 +205,29 @@ def doc_viec(data: dict[str, Any], mem: Memory, ho: dict[str, Ho], de: str) -> t
     if sot := [t for t in truong_json(de) if not re.search(rf"(?<!\w){re.escape(t)}(?!\w)", ke)]:
         loi.append(f"phần đầu ra chưa việc nào nhận trong `ra`: {', '.join(sot)}")
     bo = data.get("khong_dung")
-    return ds, {str(k): str(v) for k, v in bo.items() if k in ho} if isinstance(bo, dict) else {}, loi
+    bo = {str(k): str(v) for k, v in bo.items() if k in ho} if isinstance(bo, dict) else {}
+    # Chưa đọc thì không ai biết nó có liên quan hay không; lý do model đưa ra khi đó là đoán theo tên.
+    return ds, {k: v for k, v in bo.items() if not chua_doc(ho[k], mem)}, loi
+
+
+def chua_doc(h: Ho, mem: Memory) -> bool:
+    return any("CHƯA" in mem.nguon[n].trang_thai for n in h.nguon)
+
+
+def giao_tep_sot(viec: list[Viec], ho: dict[str, Ho], khong_dung: dict[str, str]) -> None:
+    """Tệp phải đọc mà không việc nào nhận: giao cho việc đọc đang có, hoặc lập một việc đọc mà mọi phép tính đều chờ."""
+    co = {f for x in viec for f in x.tep} | khong_dung.keys()
+    if not (sot := [h.ma for h in ho.values() if h.phai_doc and h.ma not in co]):
+        return
+    doc = [x for x in viec if x.loai == "doc"]
+    if doc:
+        nhan = max(doc, key=lambda x: (not x.dung, len(x.tep)))
+        nhan.tep += sot
+    else:
+        nhan = Viec("DS", "doc", "Đọc các tệp chưa rõ có liên quan không, ghi lại điều ảnh hưởng tới kết quả", sot)
+        for x in viec:
+            x.dung.append(nhan.id)
+        viec.insert(0, nhan)
 
 
 def _co_vong(cho: dict[str, set[str]]) -> bool:
@@ -300,6 +334,8 @@ def _quy_dinh_le(h: Ho) -> bool:
 def chia(data: dict[str, Any], mem: Memory, de: str, ho: dict[str, Ho] | None = None) -> ChiaCum:
     ho = ho or gom_ho(mem)
     viec, khong_dung, loi = doc_viec(data, mem, ho, de)
+    if viec:
+        giao_tep_sot(viec, ho, khong_dung)
     co_tep = {f for x in viec for f in x.tep}
     co_qd = {q for x in viec for q in x.quy_dinh}
     ke = " ".join(r for x in viec for r in x.ra)

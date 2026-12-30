@@ -346,6 +346,47 @@ def test_dung_memory():
     assert "quét lỗi" in mem.map() and mem.muc
 
 
+def test_nhieu_anh():
+    """Hơn MAX_ANH ảnh thì chép cả loạt; loạt hỏng thì vẫn thử từng ảnh, không làm hỏng memory."""
+    tep = [{"duong_dan": f"/app/files/p{i}.png", "loai": "anh", "kich_thuoc": 9} for i in range(9)]
+    goc, xin = mm.chep_nhieu, []
+
+    async def chep(env, thu_muc, ds, **kw):
+        xin.append(ds)
+        return {p: f"Phiếu {p}: bảo trì" for p in ds[:8]}
+
+    try:
+        mm.chep_nhieu = chep
+        mem, _ = dung(Env(tep), Gia(*["hỏng"] * 40))
+        assert len(xin[0]) == 9 and mem.map().count("CHƯA ĐỌC") == 2  # một ảnh và trang web
+        mem, _ = dung(Env(tep[:6]), Gia(*["hỏng"] * 40))
+        assert len(xin) == 1
+
+        async def hong(*a, **kw):
+            raise OSError
+        mm.chep_nhieu = hong
+        mem, _ = dung(Env(tep), Gia(*["hỏng"] * 40))
+        assert mem.map().count("CHƯA ĐỌC") == 10
+    finally:
+        mm.chep_nhieu = goc
+
+
+def test_duoi_la():
+    import tempfile
+    from harness.bon_don_vi import quet
+    with tempfile.TemporaryDirectory() as d:
+        for ten, nd in (("a.log.1", "lỗi ERR-1\n" * 2000), ("b.bin", b"\0\1\2"), ("c.dat", b"\xff\xd8\x81"), ("d.log.2.gz", None)):
+            p = Path(d) / ten
+            if nd is None:
+                import gzip
+                p.write_bytes(gzip.compress("nén".encode()))
+            else:
+                p.write_bytes(nd.encode() if isinstance(nd, str) else nd)
+        q = lambda t: quet.quet_tep(f"{d}/{t}")
+        assert q("a.log.1")["chu"].count("lỗi") == 2000 and q("d.log.2.gz")["chu"] == "nén"
+        assert q("b.bin")["loai"] == q("c.dat")["loai"] == "khac"
+
+
 for ten, f in list(globals().items()):
     if ten.startswith("test_"):
         f()

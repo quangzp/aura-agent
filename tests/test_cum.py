@@ -17,7 +17,7 @@ DE = '''Làm báo cáo.
 ```'''
 
 
-def mem_mau(phieu=12):
+def mem_mau(phieu=12, web=False):
     """Bài nhật ký: F1 quy chế, F2 bộ phiếu, F3 bộ nhật ký, F4 bảng dịch vụ."""
     mem = mm.Memory()
     mem.them_nguon("đề bài", "đề")
@@ -27,6 +27,8 @@ def mem_mau(phieu=12):
     for c in "abc":
         mem.them_nguon(f"/app/logs/stream-{c}-2026-04-12.log", "văn bản")
     mem.them_nguon("/app/files/dich_vu.png", "ảnh")
+    if web:
+        mem.them_nguon("http://mail.local", "phần mềm web")
     mem.them_muc("quy_dinh", q.ma, "cách tính lỗi", "Lỗi là ...")
     mem.them_muc("quy_dinh", q.ma, "khoảng thiếu", "Thiếu là ...")
     return mem
@@ -67,8 +69,29 @@ def test_nhat_ky():
 
 
 def test_it_tep_mot_cum():
-    c = chia([*nhat_ky(), v("V5", "ghi", [], ["V4"], ["gửi thư"])], mem_mau(phieu=3))
+    c = chia([*nhat_ky(), v("V5", "ghi", [], ["V4"], ["gửi thư"])], mem_mau(phieu=3, web=True))
     assert id_viec(c) == [["V1", "V2", "V3", "V4"], ["V5"]]  # thao tác không gộp với phần quyết định
+    c = chia([*nhat_ky(), v("V5", "ghi", [], ["V4"], ["ghi answer.json"])])
+    assert id_viec(c) == [["V1"], ["V2", "V3", "V4", "V5"]]  # không có phần mềm thì ghi tệp thuộc luôn phần tính
+
+
+def test_chua_doc_thi_khong_duoc_bo():
+    """Bài nhật ký thật: model gạt phiếu chưa đọc với lý do đoán theo tên."""
+    ds = nhat_ky()
+    ds[0]["tep"] = ["F4"]
+    c = chia(ds, khong_dung={"F2": "phiếu không liên quan"})
+    assert not c.khong_dung and c.cum[0].tep == ["F4", "F2"] and not c.chua_nhan
+    c = chia([v("V1", "tinh", ["F1", "F3", "F4"], ra=["tong", "theo_dv", "su_co"])])
+    assert id_viec(c) == [["DS"], ["V1"]] and c.cum[1].cho == ["C1"]
+    c = chia([v("V1", "doc", ["F3"]), *nhat_ky()[1:]])
+    assert c.cum[-1].loai == "tinh" and "V1" in id_viec(c)[-1]  # nhật ký do script đọc
+
+
+def test_bang_khong_qua_tay_nguoi_doc():
+    ds = nhat_ky()
+    ds[0]["tep"], ds[1]["tep"] = ["F2", "F3", "F4"], ["F1"]
+    c = chia(ds)
+    assert "F3" in c.cum[1].tep and "F2" not in c.cum[1].tep
 
 
 def test_doc_chung_mot_lan():
@@ -87,7 +110,7 @@ def test_loi_va_chua_nhan():
     c = chia([v("V1", "tính", ["F2", "F99"], ["V9"], ["tong"], ["Q01"])], khong_dung={"F3": "nhật ký ngày khác", "F77": "?"})
     chu = " | ".join(c.loi)
     assert "`loai`" in chu and "F99" in chu and "V9" in chu and "theo_dv, su_co" in chu and "Q01" not in chu
-    assert c.chua_nhan == ["F1", "F4", "#Q02", "theo_dv", "su_co"] and list(c.khong_dung) == ["F3"]
+    assert c.chua_nhan == ["theo_dv", "su_co"] and c.cum[0].tep == ["F1", "F4"] and list(c.khong_dung) == ["F3"]
 
 
 def test_vong():
@@ -102,7 +125,7 @@ def test_ngau_nhien():
     for _ in range(1500):
         n = r.randint(1, 9)
         ds = [v(f"V{i}", r.choice(["doc", "tinh", "tinh", "ghi"]), r.sample(["F1", "F2", "F3", "F4"], r.randint(0, 3)), r.sample([f"V{j}" for j in range(i)], r.randint(0, min(i, 2)))) for i in range(n)]
-        c = chia(ds, mem_mau(r.choice([2, 12])))
+        c = chia(ds, mem_mau(r.choice([2, 12]), web=True))
         c.dot()
         co = [x.id for y in c.cum for x in y.viec]
         assert len(co) == len(set(co)) and {f"V{i}" for i in range(n)} <= set(co)
