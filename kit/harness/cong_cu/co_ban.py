@@ -4,6 +4,7 @@ Hàm ở đây chỉ làm đúng điều được bảo. Chọn bảng mã, ch�
 """
 import csv
 import datetime as dt
+import gzip
 import io
 import json
 import os
@@ -154,6 +155,97 @@ def doc_xlsx(tep, sheet=None, vung=None, tieu_de=True):
 
 
 # ---- đổi kiểu ----
+
+_MUC = "TRACE|DEBUG|INFO|INFORMATION|NOTICE|WARN|WARNING|ERROR|ERR|SEVERE|CRITICAL|CRIT|FATAL|ALERT|EMERG"
+_NGAY_LOG = r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}"
+_LUC = re.compile(rf"({_NGAY_LOG})(?:T|\s+)(\d{{1,2}}):(\d\d)(?::(\d\d)(?:[.,](\d{{1,9}}))?)?\s*(Z|UTC|GMT|[+-]\d\d(?::?\d\d)?)?(?![\w:])", re.A)
+_DONG_LOG = re.compile(rf"[\s|-]*(?:\[?({_MUC})\]?:?[\s|-]+\[?([\w./-]*\w)\]?|\[?([\w./-]*\w)\]?:?[\s|-]+\[?({_MUC})\]?)(?=[\s:|-]|$)[\s:|-]*(.*)", re.S)
+_KHOA_LOG = {"gio": ("timestamp", "@timestamp", "ts", "time", "datetime"), "mui": ("tz", "timezone"), "muc": ("severity", "level", "lvl", "log_level"),
+             "dich_vu": ("service", "svc", "app", "component", "logger"), "ma_loi": ("err_code", "error_code", "err", "code"), "chu": ("detail", "message", "msg")}
+
+
+def _lech_mui(x):
+    x = str(x).strip()
+    if x.upper() in ("Z", "UTC", "GMT"):
+        return dt.timedelta(0)
+    if m := re.fullmatch(r"(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d\d))?", x, re.A | re.I):
+        return (1 if m[1] == "+" else -1) * dt.timedelta(hours=int(m[2]), minutes=int(m[3] or 0))
+    raise ValueError(f"múi giờ không rõ: {x!r}")
+
+
+def _luc_log(m, mui, mui_gio, mui_goc, thu_tu):
+    lech = mui or m[6]
+    if lech is None and mui_goc is None:
+        raise ValueError("giờ không ghi múi giờ; truyền mui_goc=số giờ lệch UTC của các dòng này")
+    lech = _lech_mui(lech) if lech is not None else dt.timedelta(hours=mui_goc)
+    luc = dt.datetime.combine(doi_ngay(m[1], thu_tu), dt.time(int(m[2]), int(m[3]), int(m[4] or 0), int((m[5] or "0")[:6].ljust(6, "0"))))
+    return luc - lech + dt.timedelta(hours=mui_gio)
+
+
+def _tach_log(dong, mui_gio, mui_goc, thu_tu):
+    """Một bản ghi từ một dòng nhật ký; không hiểu thì ValueError."""
+    o = None
+    if dong.startswith("{"):
+        o = json.loads(dong)
+    elif re.match(r"[\w@.]+=", dong):
+        cap = re.findall(r'([\w@.]+)=("(?:[^"\\]|\\.)*"|\S*)', dong)
+        if re.sub(r'[\w@.]+=(?:"(?:[^"\\]|\\.)*"|\S*)', "", dong).strip():
+            raise ValueError("có chữ nằm ngoài các cặp khóa=giá trị")
+        o = {k: re.sub(r"\\(.)", r"\1", v[1:-1]) if v[:1] == '"' else v for k, v in cap}
+    if o is not None:
+        r = {ten: next((o[k] for k in khoa if o.get(k) not in (None, "")), None) for ten, khoa in _KHOA_LOG.items()}
+        m = _LUC.fullmatch(str(r["gio"] or "").strip())
+        if not m or not r["muc"] or not r["dich_vu"]:
+            raise ValueError("thiếu giờ, mức độ hoặc tên dịch vụ")
+        return {"gio": _luc_log(m, r["mui"], mui_gio, mui_goc, thu_tu), "muc": str(r["muc"]).upper(), "dich_vu": str(r["dich_vu"]), "ma_loi": r["ma_loi"] and str(r["ma_loi"]), "chu": str(r["chu"] or "")}
+    dau = dong.startswith("[")
+    m = _LUC.match(dong, 1 if dau else 0)
+    if not m or dau and dong[m.end():m.end() + 1] != "]":
+        raise ValueError("không bắt đầu bằng ngày giờ")
+    d = _DONG_LOG.fullmatch(dong[m.end() + dau:])
+    if not d:
+        raise ValueError("không thấy mức độ và tên dịch vụ")
+    chu = d[5].strip()
+    ma = re.match(r"[\[(]([A-Za-z][A-Za-z_]*-?\d+)[\])]|([A-Z][A-Z_]*-\d+)\b", chu, re.A)
+    return {"gio": _luc_log(m, None, mui_gio, mui_goc, thu_tu), "muc": d[1] or d[4], "dich_vu": d[2] or d[3], "ma_loi": ma and (ma[1] or ma[2]), "chu": chu}
+
+
+def doc_nhat_ky(tep, mui_gio=7, mui_goc=None, thu_tu="dmy", bo_dong_la=False):
+    """Mọi bản ghi của các tệp nhật ký (đường dẫn, list hoặc thư mục; cả .gz), theo thứ tự thời gian.
+
+    Hiểu dòng JSON, khóa=giá trị và "giờ MỨC dịch_vụ nội dung"; một tệp lẫn nhiều kiểu cũng được. Mỗi bản ghi:
+    `gio` (datetime đã đổi sang UTC+`mui_gio`), `muc`, `dich_vu` nguyên văn, `ma_loi` hoặc None, `chu`,
+    `phu` (list dòng thụt lề, Caused by đi kèm), `_tep`, `_dong`. Dòng không hiểu thì ValueError, trừ khi bo_dong_la=True: in ra rồi bỏ.
+    """
+    ds = [tep] if isinstance(tep, (str, os.PathLike)) else list(tep)
+    ds = [p for x in ds for p in (sorted(os.path.join(d, f) for d, _, fs in os.walk(x) for f in fs) if os.path.isdir(x) else [os.fspath(x)])]
+    ra, la = [], []
+    for p in ds:
+        with (gzip.open if p.endswith(".gz") else open)(p, "rt", encoding="utf-8-sig") as f:
+            truoc = None
+            for so, dong in enumerate(f, 1):
+                dong = dong.rstrip("\r\n")
+                if not dong.strip():
+                    continue
+                if dong[0] in " \t" or re.match(r"Caused by:|Traceback |\.\.\. \d+ more", dong):
+                    if truoc:
+                        truoc["phu"].append(dong.strip())
+                    else:
+                        la.append(f"{p}:{so}: dòng phụ không có dòng chính đứng trước: {dong[:200]}")
+                    continue
+                try:
+                    truoc = {**_tach_log(dong, mui_gio, mui_goc, thu_tu), "phu": [], "_tep": p, "_dong": so}
+                    ra.append(truoc)
+                except ValueError as e:
+                    truoc = None
+                    la.append(f"{p}:{so}: {e}: {dong[:200]}")
+    if la:
+        chu = f"{len(la)} dòng nhật ký không hiểu, ví dụ:\n" + "\n".join(la[:8])
+        if not bo_dong_la:
+            raise ValueError(chu)
+        print("BỎ", chu)
+    return sorted(ra, key=lambda r: r["gio"])
+
 
 def doc_trang(url, het=False):
     """Tải một trang hoặc API của phần mềm web (chỉ GET, tự gửi cookie trong /app/.session).

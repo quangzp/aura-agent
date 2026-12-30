@@ -42,6 +42,16 @@ SAO_LUU = """## Sao lưu, phiên bản
 - Một mắt xích bị loại thì mọi gói nối sau nó trong chuỗi cũng bị loại."""
 
 
+NHAT_KY = """## Tệp nhật ký
+- `doc_nhat_ky(tệp | list | thư mục, mui_gio=7)` trong `co_ban` -> list dict theo thứ tự thời gian: `gio` (datetime đã đổi sang giờ Việt Nam), `muc` ("ERROR"...), `dich_vu` (tên nguyên văn trong log), `ma_loi` hoặc None, `chu`, `phu` (các dòng stack trace đi kèm), `_tep`, `_dong`. Đọc cả .gz, cả tệp lẫn nhiều kiểu dòng. Đừng tự viết regex tách dòng, đừng mở từng tệp log ra xem.
+- Dòng nào không hiểu thì báo ValueError kèm nguyên văn: tự tách đúng những dòng đó, hoặc truyền bo_dong_la=True nếu chúng không phải bản ghi. Giờ không ghi múi giờ thì phải truyền `mui_goc`.
+- Hàm chỉ tách dữ liệu: đổi tên dịch vụ (`doi_ten`), lọc ngày, bảo trì, nhãn loại trừ vẫn do script làm theo quy định. In số bản ghi theo từng tên dịch vụ và từng mức để thấy không sót."""
+
+
+def nhat_ky(de: str, tep: Iterable[str] = ()) -> str:
+    return NHAT_KY if re.search(r"\.log\b|/logs?/", " ".join([de, *tep]), re.I) else ""
+
+
 def theo_nghe(de: str) -> str:
     """Kiến thức nghề mà quy định thường coi là hiển nhiên nên không viết rõ; nhắc cả lúc làm và lúc soi lại kết quả."""
     return SAO_LUU if re.search(r"sao lưu|backup", de, re.I) else ""
@@ -53,5 +63,5 @@ def chon(de: str, tep: Iterable[str]) -> list[str]:
     duoi = {p.rsplit(".", 1)[-1].lower() for p in tep if "." in p.rsplit("/", 1)[-1]}
     duoi |= {d.lower() for d in re.findall(r"\.(xlsx|pdf|png|jpe?g)\b", de, re.I)}
     return [
-        doan for doan, can in ((BANG_TINH, "xlsx" in duoi), (PDF, "pdf" in duoi), (ANH, bool(duoi & _ANH)), (NHIEU, len(tep) >= NHIEU_TEP), (theo_nghe(de), bool(theo_nghe(de)))) if can
+        doan for doan, can in ((BANG_TINH, "xlsx" in duoi), (PDF, "pdf" in duoi), (ANH, bool(duoi & _ANH)), (NHIEU, len(tep) >= NHIEU_TEP), (nhat_ky(de, tep), bool(nhat_ky(de, tep))), (theo_nghe(de), bool(theo_nghe(de)))) if can
     ]
