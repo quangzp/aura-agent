@@ -274,6 +274,16 @@ def doi_thang(x):
     return f"{nam}-{int(thang):02d}"
 
 
+def doi_ten(x, bang):
+    """Tên chuẩn của `x` theo `bang` {tên phụ: tên chuẩn}. `x` đã là một tên chuẩn thì giữ nguyên; không phải cả hai thì ValueError, để không dòng nào bị bỏ lặng lẽ."""
+    x = str(x).strip()
+    if x in bang:
+        return bang[x]
+    if x in bang.values():
+        return x
+    raise ValueError(f"{x!r} không phải tên phụ hay tên chuẩn nào trong bảng: {bang}")
+
+
 def doi_tien(x):
     """Số nguyên đồng từ số hoặc chữ như "1.250.000 đ", "1,250,000", "-5.000". Có phần lẻ hoặc chữ khác thì ValueError."""
     if isinstance(x, int) and not isinstance(x, bool):

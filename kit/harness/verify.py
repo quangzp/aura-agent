@@ -119,7 +119,7 @@ else:
             for i, v in enumerate(node):
                 walk(v, "%s[%d]" % (path, i), found)
 
-    empty, bad_json, bad_zip, out_sheets, bad_enum = [], [], [], {}, []
+    empty, bad_json, bad_zip, out_sheets, bad_enum, fake = [], [], [], {}, [], []
     if os.path.isdir("/app/output"):
         for root, _, names in os.walk("/app/output"):
             for name in sorted(names):
@@ -155,6 +155,12 @@ else:
                                     out_sheets[p] = s
                     except Exception:
                         bad_zip.append(p)
+                else:
+                    mau = {".pdf": b"%PDF", ".png": b"\x89PNG", ".jpg": b"\xff\xd8", ".jpeg": b"\xff\xd8"}.get(os.path.splitext(low)[1])
+                    if mau:
+                        with open(p, "rb") as f:
+                            if mau not in f.read(1024):
+                                fake.append(p)
 
     print(json.dumps({
         "changed": changed,
@@ -165,6 +171,7 @@ else:
         "bad_zip": sorted(bad_zip),
         "out_sheets": out_sheets,
         "bad_enum": bad_enum,
+        "fake": fake,
     }))
 """.strip()
 
@@ -292,6 +299,8 @@ async def check(
             problems.append(f"tệp {p} không phải JSON hợp lệ")
         for p in data.get("bad_zip") or []:
             problems.append(f"tệp {p} không mở được")
+        for p in data.get("fake") or []:
+            problems.append(f"tệp {p} không phải tệp {posixpath.splitext(p)[1]} thật; phải chép từ bản gốc có thật, không ghi tệp thay thế")
 
         for p, where, value, allowed in data.get("bad_enum") or []:
             shown = " | ".join(json.dumps(v, ensure_ascii=False) for v in allowed)

@@ -45,6 +45,20 @@ def test_ngay_sau():
     loi(cb.doi_ngay, "ngày 31 tháng 02 năm 2025")
 
 
+def test_doi_ten():
+    b = {"svc-beta": "auth", "edge-v2": "billing"}
+    assert [cb.doi_ten(x, b) for x in ("svc-beta", "auth", " billing ")] == ["auth", "auth", "billing"]
+    assert "svc-la" in loi(cb.doi_ten, "svc-la", b)
+
+
+def test_tep_that(d):
+    import tep_that
+    for ten, nd, gia in (("a.pdf", b"copied", True), ("b.pdf", b"%PDF-1.4 ...", False), ("c.xlsx", b"PK\x03\x04..", False), ("d.PNG", b"", True), ("e.txt", b"x", False)):
+        p = f"{d}/{ten}"
+        open(p, "wb").write(nd)
+        assert tep_that.tep_gia(p) is gia, ten
+
+
 def test_doc_chu(d):
     """Bản scan đã chép thì trả chữ đã chép; tệp không có chữ thì báo lỗi, không trả chuỗi rỗng."""
     import json

@@ -127,7 +127,7 @@ LOI_NHAC_TEP = """Viết MỘT script Python hoàn chỉnh làm trọn công vi�
 - Làm đúng từng vế của đề và quy định, cả ngoại lệ và thứ tự trước sau. Tính trên list dict trong bộ nhớ, mỗi dòng giữ số dòng gốc của nó; tính xong hết mới ghi. Đề có nhiều việc nối nhau thì mỗi việc sửa thẳng vào dòng trong bộ nhớ, để việc sau thấy giá trị mới.
 - Dữ kiện nằm trong lời văn (thư, thông báo, mô tả dài) thì bạn tự đọc rồi ghi sẵn vào hằng số kèm mã hoặc số dòng, tên riêng chép đủ như trong bài; đừng viết regex tách câu. Hằng số chỉ ghi sự việc (ai, chức vụ, ngày, việc gì, cho mã nào, thời hạn, hạn mức), đừng ghi sẵn kết luận: quy định đòi điều kiện gì về người, ngày, số tiền, thư sau thay thư trước thì code xét từng điều kiện. Bài chỉ đọc rồi chép thì script không cần phần tính.
 - Chữ gõ tay thì xét theo nghĩa cả câu, không dò từ khóa. Gặp giá trị ngoài dự liệu thì raise, đừng bỏ qua.
-- Chữ của docx, PDF, bản scan, ảnh thì lấy bằng `doc_chu(tệp)`, không mở bằng open() và không dùng pdftotext. Nhiều tệp cùng loại thì duyệt cả thư mục, xét cả các cách viết khác nhau đã in ở dưới; tệp nào không tìm thấy mã, ngày hay dấu cần tìm thì raise kèm tên tệp và chữ của nó, không đếm rồi bỏ qua.
+- Chữ của docx, PDF, bản scan, ảnh thì lấy bằng `doc_chu(tệp)`, không mở bằng open() và không dùng pdftotext. Nhiều tệp cùng loại thì duyệt cả thư mục, xét cả các cách viết khác nhau đã in ở dưới; tệp nào không tìm thấy mã, ngày hay dấu cần tìm thì raise kèm tên tệp và chữ của nó, không đếm rồi bỏ qua. Tệp gốc cần chép mà không có thì raise, không ghi tệp thay thế.
 - Sửa một bảng tính có sẵn thì giữ nguyên mọi sheet và ô khác: dùng `sua_xlsx`, vì `ghi_xlsx` tạo tệp mới chỉ có một sheet. Số thì ghi kiểu số, không ghi thành chữ.
 - Tên biến chỉ gồm chữ, số, gạch dưới (không có %). Định nghĩa hàm trước khi gọi. Cuối cùng in: số dòng đã đọc, số dòng bị loại theo từng lý do, và kết quả đã ghi.
 Code gọn, ghi chú ngắn, không viết lời suy nghĩ. Chỉ trả về một khối ```python.
@@ -449,7 +449,7 @@ async def ap(script: str, tep: list[str], environment: BaseEnvironment, deadline
     them = f" --chung-tu {' '.join(map(shlex.quote, chung_tu))}" if chung_tu else ""
     # Xóa kết quả của lần trước, kẻo lần này không ghi mà vẫn tưởng là có.
     goi = f"python3 {SCRIPT} 2>&1 || echo 'CHƯA ĐẠT: script lỗi, xem ở trên'" if kieu == "tep" else f"python3 /tmp/cong_cu/{CHAY[kieu]}.py {SCRIPT} {DU_LIEU} {ds}{them} 2>&1"
-    lenh = f"rm -f {ds}; cat > {SCRIPT} <<'__QUY_TAC__'\n{script}\n__QUY_TAC__\ntimeout {max(5, int(giay) - 3)} {goi}; for p in {ds}; do [ -s \"$p\" ] || echo \"CHƯA ĐẠT: chưa ghi tệp $p\"; done"
+    lenh = f"rm -f {ds}; cat > {SCRIPT} <<'__QUY_TAC__'\n{script}\n__QUY_TAC__\ntimeout {max(5, int(giay) - 3)} {goi}; for p in {ds}; do [ -s \"$p\" ] || echo \"CHƯA ĐẠT: chưa ghi tệp $p\"; done; python3 /tmp/cong_cu/tep_that.py {ds} 2>/dev/null"
     try:
         ra = await chay(environment, lenh, giay)
     except Exception as exc:

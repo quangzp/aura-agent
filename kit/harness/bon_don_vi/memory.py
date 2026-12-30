@@ -408,7 +408,7 @@ def mo_ta_bang(b: dict[str, Any], duong_dan: str) -> tuple[str, str]:
 async def _quet(environment: BaseEnvironment, deadline: float) -> dict[str, Any]:
     het = max(1, min(60, int(deadline - time.monotonic())))
     await environment.exec(f"mkdir -p {CONG_CU}", timeout_sec=10)
-    for p in (_HERE / "quet.py", _HERE.parent / "cong_cu" / "doc.py", _HERE.parent / "cong_cu" / "thu_vien.zip"):
+    for p in (_HERE / "quet.py", _HERE.parent / "cong_cu" / "doc.py", _HERE.parent / "cong_cu" / "tep_that.py", _HERE.parent / "cong_cu" / "thu_vien.zip"):
         await asyncio.wait_for(environment.upload_file(p, f"{CONG_CU}/{p.name}"), het)
     res = await environment.exec(f"python3 {CONG_CU}/quet.py /app", timeout_sec=het)
     if res.return_code:
