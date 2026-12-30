@@ -34,9 +34,9 @@ CONG_CU = "/tmp/cong_cu"
 # Đo bằng usage của gateway trên 6 bài mẫu: 2,48 ký tự mỗi token; lấy thấp hơn một chút cho chắc.
 KY_TU_MOI_TOKEN = 2.4
 # Trần cả gói của từng đơn vị.
-TRAN_GOI = {"thuc_thi": 6_000, "suy_luan": 12_000}
-# Cả memory không quá chừng này thì đưa hết: chọn chỉ bớt vài trăm token mà tốn một lượt gọi và có thể thiếu.
-TRAN_DUA_HET = 2_500
+TRAN_GOI = {"thuc_thi": 18_000, "suy_luan": 18_000}
+# Cả memory không quá chừng này thì đưa hết. Đưa thiếu thì agent mở lại từng tệp, mỗi tệp một lượt, tốn hơn nhiều và dễ hết giờ.
+TRAN_DUA_HET = 16_000
 TRAN_MAP = 1_200
 # Số nguồn được model bóc tách và số ảnh được chép chữ lúc đầu; phần còn lại chỉ tách bằng code.
 MAX_NGUON_MODEL = 8

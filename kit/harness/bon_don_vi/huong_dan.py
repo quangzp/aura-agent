@@ -35,6 +35,10 @@ NHIEU = """## Nhiều tệp
 
 SAO_LUU = """## Sao lưu, phiên bản
 - Trạng thái tại một mốc = MỘT bản toàn phần hợp lệ mới nhất trước mốc, cộng lần lượt các gói gia tăng nối tiếp chính bản đó. Bản toàn phần mới thay hết những gì có trước nó: không chồng nhiều bản toàn phần hay gói của chuỗi khác lên nhau.
+- Vì vậy script phải theo đúng khung này, và chỉ mở các gói trong `ap_dung`:
+  goc = max((g for g in goi if g là toàn phần, hợp lệ, ngày <= mốc), key=ngày)   # đúng MỘT gói
+  ap_dung = [goc]; rồi lặp: gói hợp lệ, ngày <= mốc, có cha là ap_dung[-1] thì thêm vào, không còn thì dừng
+  print("ÁP DỤNG:", ap_dung)   # có hai bản toàn phần trong này là sai
 - Một mắt xích bị loại thì mọi gói nối sau nó trong chuỗi cũng bị loại."""
 
 

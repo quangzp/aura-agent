@@ -78,7 +78,7 @@ def lam(*tra, so_muc=None, tep=(RA,), lon=False, env=None, them_tep="", quy_dinh
     if quy_dinh:
         mem.them_muc("quy_dinh", n.ma, "tiền hoàn", quy_dinh)
     if lon:
-        mem.them_muc("du_lieu", n.ma, "bảng lương", "An " * 5000)
+        mem.them_muc("du_lieu", n.ma, "bảng lương", "An " * 25000)
     mem.dau_ra = [RA]
     b = [Buoc("B1", "Đọc danh sách", "tinh", tep=["/tmp/a.json"]), Buoc("B2", "Xét đơn", "tinh", ["B1"], can_du_lieu=["#Q01"], tep=list(tep), so_muc=so_muc)]
     mem.them_ket_qua("B1", "danh sách", "KẾT QUẢ B1")

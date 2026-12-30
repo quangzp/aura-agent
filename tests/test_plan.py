@@ -32,7 +32,7 @@ def mem_mau(web=True, lon=False):
     mem.them_muc("yeu_cau", de.ma, "duyệt đơn", "CHỮ CỦA ĐỀ")
     mem.them_muc("quy_dinh", n.ma, "điều kiện duyệt", "NGUYÊN VĂN QUY ĐỊNH")
     if lon:
-        mem.them_muc("du_lieu", n.ma, "bảng", "An " * 5000)
+        mem.them_muc("du_lieu", n.ma, "bảng", "An " * 25000)
     return mem
 
 

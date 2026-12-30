@@ -177,7 +177,7 @@ def test_dua_het():
 def test_goi_khong_vuot_tran():
     mem = mm.Memory()
     n = mem.them_nguon("a", "văn bản")
-    ma = [mem.them_muc("quy_dinh", n.ma, f"điều {i}", f"điều khoản {i} " * 40).ma for i in range(40)]
+    ma = [mem.them_muc("quy_dinh", n.ma, f"điều {i}", f"điều khoản {i} " * 40).ma for i in range(120)]
     g = chon(mem, can_biet=[], can_du_lieu=ma)
     assert g.vuot_tran and 0.5 * mm.TRAN_GOI["thuc_thi"] < g.token <= mm.TRAN_GOI["thuc_thi"], g.token
 
@@ -200,6 +200,7 @@ def test_chon_goi():
 
 def test_ca_bai_va_rut():
     mem = mm.Memory()
+    mem.tran_goi, mem.tran_nho = {"thuc_thi": 6_000}, 2_500  # trần nhỏ để thử lúc không vừa
     n = mem.them_nguon("a.pdf", "pdf")
     mem.them_muc("quy_dinh", n.ma, "bảng mã", "BẢNG " * 2000)
     for i in range(6):
