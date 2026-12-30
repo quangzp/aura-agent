@@ -292,17 +292,22 @@ def test_lat_cat():
 
 def test_kiem_doi_soat():
     ve = {"#Q02.1": "Giờ nghỉ được miễn."}
-    f = lambda ap: ds.kiem({"#Q02.1": ap}, ve, ["tong", "thieu"], SCRIPT)
+    f = lambda ap: [n.chu for n in ds.kiem({"#Q02.1": ap}, ve, ["tong", "thieu"], SCRIPT)]
     assert f({"ap": {"tong": [5], "thieu": [12]}}) == [] and f({"khong_ap": "định dạng"}) == [] and f({}) == [] and f({"ap": {"la": []}}) == []
     assert "không thấy dòng nào" in f({"ap": {"thieu": []}})[0] and "không thấy dòng nào" in f({"ap": {"thieu": [99]}})[0]
+    # Để trống ở một kết quả trong khi kết quả khác đã làm: có thể model kê thừa, phải hỏi lại mới báo.
+    assert [n.chac for n in ds.kiem({"#Q02.1": {"ap": {"tong": [5], "thieu": []}}}, ve, ["tong", "thieu"], SCRIPT)] == [False]
+    assert ds.bien_doi("a = [x for x in b]\nc = 1\nd = len(a)\nr = {'ngay': '2026', 'n': d}", ["ngay", "n"]) == ["n"]
+    assert ds.bien_doi("N = '2026'\nr = {'ngay': N, 'n': sum(a), 'm': [f(x)]}", ["ngay", "n", "m"]) == ["n", "m"]  # cùng một dòng
     # Dẫn dòng có thật nhưng chỉ dùng cho kết quả khác.
     x = f({"ap": {"tong": [5], "thieu": [5]}})
-    assert len(x) == 1 and "Giờ nghỉ được miễn." in x[0] and "không ảnh hưởng gì tới `thieu`" in x[0] and "`tong`" not in x[0]
+    assert len(x) == 1 and "không ảnh hưởng gì tới `thieu`" in x[0] and "`tong`" not in x[0]
     assert ds.cac_ket_qua({"/app/output/a.json": '{"x": 1, "y": []}', "/app/output/b.csv": "m,n", "/app/output/c.json": '[{"z": 1}]'}) == ["x", "y", "b.csv", "z"]
 
 
 def test_doi_soat_trong_buoc():
     goi = lambda s: [("tinh", {"script": s})]
+    CO = '{"1": {"ly_do": "x", "co": true}}'
     lt_ = lambda **ap: json.dumps({f"#Q02.{i}": {"nghia": "x", "ap": ap} if i == 1 else {"nghia": "x", "khong_ap": "định dạng"} for i in range(1, 7)})
     def env():
         e = Env()
@@ -315,11 +320,14 @@ def test_doi_soat_trong_buoc():
     assert "#Q02.1: Điều 3" in n and "5|     if gio in NGHI" in n and "tong, thieu" in n and "code kiểm sổ" not in n
     # Có chỗ sót: trả lại nguyên văn vế đó; sửa script thì đối chiếu lại một lần nữa.
     sua = SCRIPT.replace("if h not in co]", "if h not in co and h not in NGHI['A']]")
-    bc, gia, log, _ = lam(goi(SCRIPT), bao(), lt_(tong=[5], thieu=[]), goi(sua), bao(), lt_(tong=[5], thieu=[13]), quy_dinh=QD, env=env(), giay=300)
-    assert "Đối chiếu từng quy định" in log.kq[1] and "Điều 3. Tiền hoàn" in log.kq[1] and bc.trang_thai == "xong" and len(gia.kw) == 6
+    bc, gia, log, _ = lam(goi(SCRIPT), bao(), lt_(tong=[5], thieu=[]), CO, goi(sua), bao(), lt_(tong=[5], thieu=[13]), quy_dinh=QD, env=env(), giay=300)
+    assert "Đối chiếu từng quy định" in log.kq[1] and "Điều 3. Tiền hoàn" in log.kq[1] and bc.trang_thai == "xong" and len(gia.kw) == 7
+    assert "1. Vế #Q02.1 có chi phối `thieu` không?" in gia.kw[3]["messages"][0]["content"]
+    # Nghi vấn không được xác nhận thì nhận luôn.
+    assert lam(goi(SCRIPT), bao(), lt_(tong=[5], thieu=[]), CO.replace("true", "false"), quy_dinh=QD, env=env(), giay=300)[2].kq[-1] == "Đã nhận báo cáo."
     # Agent giữ nguyên script thì không hỏi lại, chỉ ghi vào báo cáo.
-    bc, gia, _, _ = lam(goi(SCRIPT), bao(), lt_(thieu=[]), bao(), quy_dinh=QD, env=env(), giay=300)
-    assert len(gia.kw) == 4 and any("1 chỗ agent giữ nguyên" in x for x in bc.bang_chung)
+    bc, gia, _, _ = lam(goi(SCRIPT), bao(), lt_(thieu=[]), CO, bao(), quy_dinh=QD, env=env(), giay=300)
+    assert len(gia.kw) == 5 and any("1 chỗ agent giữ nguyên" in x for x in bc.bang_chung)
     # Không đối chiếu được thì quay về cách soi cũ.
     log = lam(goi(SCRIPT), bao(), "{}", bao(), quy_dinh=QD, env=env(), giay=300)[2]
     assert "Xem như bạn đang kiểm bài của người khác" in log.kq[1]

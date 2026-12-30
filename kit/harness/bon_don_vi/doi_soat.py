@@ -33,7 +33,7 @@ NHAC = """Dưới đây là các quy định của một công việc và script
 
 Cách làm cho mỗi vế:
 1. `nghia`: vế này đòi gì, dưới 15 từ.
-2. `ap`: nếu bỏ vế này đi thì những kết quả nào phải tính khác? Ghi ĐỦ các kết quả đó, một vế có thể chi phối nhiều kết quả. Với mỗi kết quả, ghi số các dòng thực hiện vế này KHI TÍNH CHÍNH KẾT QUẢ ĐÓ. Script có áp vế này cho kết quả khác nhưng quên ở kết quả này thì ghi mảng rỗng [].
+2. `ap`: nếu bỏ vế này đi thì những kết quả nào phải tính khác? Một vế có thể chi phối nhiều kết quả thì ghi đủ, nhưng đừng kê kết quả mà vế không đụng tới: vế nói về cách tìm khoảng trống không chi phối tổng tiền. Với mỗi kết quả, ghi số các dòng thực hiện vế này KHI TÍNH CHÍNH KẾT QUẢ ĐÓ. Script có áp vế này cho kết quả khác nhưng quên ở kết quả này thì ghi mảng rỗng [].
 3. Vế không chi phối con số hay danh sách nào (mô tả định dạng tệp nguồn, dặn giữ nguyên tệp gốc...), hoặc đã làm xong ở tệp trung gian mà script đọc vào, thì bỏ `ap` và ghi `khong_ap`: lý do ngắn.
 
 Chỉ dẫn dòng code thật sự làm việc đó, không dẫn chú thích hay lệnh in. Đừng tin chú thích trong script: xem code làm gì. Không thấy thì ghi [], đừng dẫn dòng gần giống.
@@ -52,6 +52,22 @@ Trả về đúng một JSON, đủ mọi mã vế, ví dụ:
 {bang}
 ## Script
 {script}"""
+
+# Bảng ở lượt trước hay kê thừa kết quả, nên hỏi riêng từng nghi vấn trước khi bắt agent sửa.
+XAC_NHAN = """Quy định của một công việc và các kết quả phải tính ở dưới. Với TỪNG câu hỏi, trả lời theo đúng lời văn của quy định, không cần biết script đang làm gì.
+
+Câu hỏi có dạng: vế X có chi phối trực tiếp cách tính kết quả K không? Có, khi lời văn của X hoặc của quy định về K nói tới việc đó. Không, khi X chỉ nói về kết quả khác, hoặc K chỉ đổi theo vì lấy từ kết quả khác.
+
+## Đề bài
+{de}
+
+## Các vế quy định
+{ve}
+
+## Câu hỏi
+{hoi}
+
+Trả về đúng một JSON, đủ mọi số thứ tự, ví dụ: {{"1": {{"ly_do": "Điều 5 nói số đơn cũng bỏ đơn hủy", "co": true}}, "2": {{"ly_do": "vế này chỉ nói về doanh thu", "co": false}}}}"""
 
 TRA_LAI = """Chưa kết thúc. Đối chiếu từng quy định với script thì thấy chỗ chưa khớp:
 
@@ -104,6 +120,7 @@ def _dich(nut: ast.AST) -> set[str]:
     return {g} if (g := _goc(nut)) else set()
 
 
+_TINH = (ast.Call, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _HAM = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -161,6 +178,9 @@ class _Lat:
     def __init__(self, script: str) -> None:
         cay = ast.parse(script)
         self.so_khoi = 0
+        self.kq_tinh: set[str] = set()  # kết quả mà chính biểu thức ghi đã có tính toán
+        # Dòng có gọi hàm, lặp hay gom dữ liệu; kết quả không đi qua dòng nào như vậy là hằng số.
+        self.tinh = {n.lineno for n in ast.walk(cay) if isinstance(n, (*_TINH, ast.For, ast.While))}
         self.sinh: dict[str, list[_Sinh]] = {}
         self.goc_kq: dict[str, list[tuple[set[int], _Doc]]] = {}
         self.ham = {n.name: n for n in ast.walk(cay) if isinstance(n, _HAM)}
@@ -266,6 +286,8 @@ class _Lat:
             elif isinstance(n, ast.Dict):
                 for k, v in zip(n.keys, n.values):
                     if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                        if any(isinstance(m, _TINH) for m in ast.walk(v)):
+                            self.kq_tinh.add(k.value)
                         self.goc_kq.setdefault(k.value, []).append((dn | self._dong(v), un | self._doc(v, cho)))
 
     def _hieu_luc(self, ten: str, cho: _Cho) -> list[_Sinh]:
@@ -290,14 +312,24 @@ class _Lat:
                 ra.append(s)
         return ra
 
+    def hang(self, ket_qua: str) -> bool:
+        """Kết quả này chỉ là hằng số viết sẵn trong script?"""
+        return ket_qua in self.goc_kq and ket_qua not in self.kq_tinh and not self._lan(ket_qua)[1] & self.tinh
+
     def dong(self, ket_qua: str) -> set[int] | None:
         """None nếu không tìm ra chỗ script ghi kết quả này."""
         if ket_qua not in self.goc_kq:
             return None
+        goc, sinh = self._lan(ket_qua)
+        return goc | sinh
+
+    def _lan(self, ket_qua: str) -> tuple[set[int], set[int]]:
+        """(dòng ghi kết quả, dòng sinh ra các giá trị dùng ở đó)."""
+        goc: set[int] = set()
         ra: set[int] = set()
         cho: _Doc = set()
         for d, u in self.goc_kq[ket_qua]:
-            ra |= d
+            goc |= d
             cho |= u
         xong: _Doc = set()
         while cho:
@@ -308,7 +340,7 @@ class _Lat:
             for s in self._hieu_luc(*x):
                 ra |= s.dong
                 cho |= s.dua - xong
-        return ra
+        return goc, ra
 
 
 def _la_code(dong: str) -> bool:
@@ -316,31 +348,55 @@ def _la_code(dong: str) -> bool:
     return bool(s) and not s.startswith("#") and not re.match(r"(?:print|import|from)\b", s) and bool(re.search(r"\w", s))
 
 
-def kiem(tra: dict[str, Any], ve: dict[str, str], ket_qua: list[str], script: str) -> list[str]:
-    """Các chỗ chưa khớp, viết cho agent đọc."""
+def bien_doi(script: str, ket_qua: list[str]) -> list[str]:
+    """Bỏ các kết quả script ghi bằng hằng số (ngày báo cáo, tên đơn vị): không quy định nào làm chúng đổi."""
+    try:
+        lat = _Lat(script)
+    except (SyntaxError, RecursionError, ValueError):
+        return ket_qua
+    return [k for k in ket_qua if not lat.hang(k)] or ket_qua
+
+
+@dataclass
+class Nghi:
+    """Một chỗ nghi script chưa làm vế `ma` cho kết quả `kq`."""
+    ma: str
+    kq: str
+    chu: str
+    chac: bool  # không cần hỏi lại vẫn đáng báo
+
+
+def kiem(tra: dict[str, Any], ve: dict[str, str], ket_qua: list[str], script: str) -> list[Nghi]:
     dong = script.split("\n")
     try:
         lat: Callable[[str], set[int] | None] = _Lat(script).dong
     except (SyntaxError, RecursionError, ValueError):
         lat = lambda _: None  # noqa: E731
-    loi = []
-    for ma, chu in ve.items():
+    ra = []
+    for ma in ve:
         x = tra.get(ma)
-        if not isinstance(x, dict) or not (x.get("khong_ap") or isinstance(x.get("ap"), dict)):
+        if not isinstance(x, dict) or x.get("khong_ap") or not isinstance(x.get("ap"), dict):
             continue  # model bỏ trống thì không biết gì, không coi là lỗi của script
-        hong = []
-        for kq, ds in (x.get("ap") or {}).items() if isinstance(x.get("ap"), dict) else ():
+        nghi, co_lam = [], False
+        for kq, ds in x["ap"].items():
             if kq not in ket_qua:
                 continue
-            so = [n for n in (ds if isinstance(ds, list) else [ds]) if isinstance(n, int) and not isinstance(n, bool)]
-            that = [n for n in so if 1 <= n <= len(dong) and _la_code(dong[n - 1])]
+            that = [n for n in (ds if isinstance(ds, list) else [ds]) if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(dong) and _la_code(dong[n - 1])]
             if not that:
-                hong.append(f"`{kq}`: không thấy dòng nào của script làm việc này")
-            elif (co := lat(kq)) is not None and not co & set(that):
-                hong.append(f"`{kq}`: script có làm ở dòng {', '.join(map(str, that[:4]))} (`{dong[that[0] - 1].strip()[:90]}`) nhưng dòng đó không ảnh hưởng gì tới `{kq}`")
-        if hong:
-            loi.append(f"- {ma}: \"{chu}\"\n" + "\n".join(f"  + {h}" for h in hong))
-    return loi
+                nghi.append(Nghi(ma, kq, f"`{kq}`: không thấy dòng nào của script làm việc này", False))
+                continue
+            co_lam = True
+            if (co := lat(kq)) is not None and not co & set(that):
+                nghi.append(Nghi(ma, kq, f"`{kq}`: script có làm ở dòng {', '.join(map(str, that[:4]))} (`{dong[that[0] - 1].strip()[:90]}`) nhưng dòng đó không ảnh hưởng gì tới `{kq}`", True))
+        for n in nghi:
+            n.chac = n.chac or not co_lam
+        ra += nghi
+    return ra
+
+
+def viet_loi(nghi: list[Nghi], ve: dict[str, str]) -> list[str]:
+    """Mỗi vế một đoạn, cho agent đọc."""
+    return [f"- {ma}: \"{ve[ma]}\"\n" + "\n".join(f"  + {n.chu}" for n in nghi if n.ma == ma) for ma in dict.fromkeys(n.ma for n in nghi)]
 
 
 async def doi_soat(
@@ -351,7 +407,7 @@ async def doi_soat(
     if not script.strip() or len(script) > TRAN_SCRIPT:
         return None
     phang = {f"{k}.{i}": v for k, ds in ve.items() for i, v in enumerate(ds, 1)}
-    ket_qua = cac_ket_qua(tep)
+    ket_qua = bien_doi(script, cac_ket_qua(tep))
     tra = await goi_json(
         client, pool=pool, model=model, deadline=deadline, trajectory=trajectory, max_tokens=TRAN_TOKEN,
         noi_dung=NHAC.format(
@@ -362,4 +418,18 @@ async def doi_soat(
     # Trả lời thiếu quá nửa số vế thì không đủ để kết luận là script đạt.
     if tra is None or sum(isinstance(tra.get(k), dict) for k in phang) * 2 < len(phang):
         return None
-    return kiem(tra, phang, ket_qua, script)
+    nghi = kiem(tra, phang, ket_qua, script)
+    if not nghi:
+        return []
+    xn = await goi_json(
+        client, pool=pool, model=model, deadline=deadline, trajectory=trajectory, max_tokens=TRAN_TOKEN,
+        noi_dung=XAC_NHAN.format(
+            de=de.strip(), ve="\n".join(f"{k}: {v}" for k, v in phang.items()),
+            hoi="\n".join(f"{i}. Vế {n.ma} có chi phối `{n.kq}` không?" for i, n in enumerate(nghi, 1)),
+        ),
+    )
+    if xn is None:
+        nghi = [n for n in nghi if n.chac]
+    else:
+        nghi = [n for i, n in enumerate(nghi, 1) if isinstance(x := xn.get(str(i)), dict) and x.get("co") is True]
+    return viet_loi(nghi, phang)
