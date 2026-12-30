@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import verify
-from . import huong_dan, lap_tinh, thu_nguon
+from . import doi_soat, huong_dan, lap_tinh, thu_nguon
 from ..context import compact_history
 from ..errors import ErrorTracker
 from ..llm import create_completion
@@ -449,6 +449,10 @@ async def lam_buoc(
     da_lap = da_doi_chieu = False
     doi_chieu = web and mem.da_tai and plan.sua_phan_mem and buoc.loai == "ghi"
     so_ep = so_chan = luot_so = 0
+    # Script tạo ra tệp kết quả: (đường dẫn, nội dung lúc gửi). Đường dẫn trống nếu chạy thẳng trong lệnh.
+    script_kq = ("", "")
+    da_doi_soat: list[str] = []
+    con_lech: list[str] = []
 
     def con_gio() -> bool:
         return luot < tran_luot - LUOT_CHOT and deadline - time.monotonic() > 2 * GIAY_CHOT
@@ -463,9 +467,28 @@ async def lam_buoc(
     truoc: Any = None
     prompt = luot = 0
 
+    async def soat_quy_dinh(tep: dict[str, Any]) -> list[str] | None:
+        """Các vế quy định chưa thấy script làm; None nếu không đối chiếu được, hoặc script chưa đổi từ lần trước."""
+        duong, script = script_kq
+        if duong:
+            try:  # agent có thể đã sửa thẳng tệp script
+                r = await environment.exec(f"cat {shlex.quote(duong)}", timeout_sec=10)
+                script = r.stdout if r.return_code == 0 and (r.stdout or "").strip() else script
+            except Exception:
+                pass
+        script = script.split(lap_tinh.KIEM_SO.strip().split("\n")[0])[0].rstrip()
+        if script in da_doi_soat:
+            return None
+        da_doi_soat.append(script)
+        bang_qd = "\n\n".join(m.day_du() for m in mem.muc.values() if m.loai in doi_soat.LOAI and m.ma not in ve and not m.bi_thay_boi and mem.nguon[m.nguon].loai != "đề")
+        return await doi_soat.doi_soat(
+            script, ve, {p: t["chu"] for p, t in tep.items() if t}, de=de, bang=bang_qd[:doi_soat.TRAN_BANG], client=client, pool=pool, model=model,
+            deadline=min(deadline - GIAY_CHOT, time.monotonic() + doi_soat.GIAY), trajectory=trajectory,
+        )
+
     async def nhan(args: dict[str, Any]) -> tuple[str, BaoCao | None]:
         """Kiểm lời báo cáo; trả lời lại model nếu chưa nhận."""
-        nonlocal nhac_loi, so_chan, da_doi_chieu
+        nonlocal nhac_loi, so_chan, da_doi_chieu, con_lech
         if args.get("trang_thai") not in TRANG_THAI or not str(args.get("ket_qua") or "").strip():
             return f"Error (bao_cao): cần `trang_thai` ({' | '.join(TRANG_THAI)}) và `ket_qua`.", None
         bc = BaoCao(buoc.id, args["trang_thai"], str(args["ket_qua"]).strip(), *(_chuoi(args.get(k)) for k in ("bang_chung", "gia_dinh_sai", "phat_hien_moi")), luot=luot)
@@ -494,6 +517,19 @@ async def lam_buoc(
                 lech += "\nTệp kết quả đang có:\n" + "\n".join(f"--- {p}\n{truncate_text(t['chu'], TRAN_CHU_TEP)}" for p, t in (tep or {}).items() if t) + "\n"
             return DOI_CHIEU.format(doi=_ke_doi(kq), chua=chua, lech=lech), None
         ban = {p: t["ma"] for p, t in (tep or {}).items() if t}
+        # Nhiều quy định thì đối chiếu từng vế với script; làm được thì khỏi để agent tự soi bài của mình.
+        da_soat = False
+        if ban and lap_truoc and da_lap and script_kq[1] and not het and len(da_doi_soat) < doi_soat.TRAN_DOI and any(p.startswith("/app/output") for p in buoc.tep):
+            if (lech := await soat_quy_dinh(tep or {})) is not None:
+                con_lech = lech
+                da_soat = True
+                if lech and con_gio():
+                    return doi_soat.TRA_LAI.format(loi="\n".join(lech)), None
+        if da_doi_soat and con_lech:
+            bc.bang_chung.append(f"đối chiếu quy định còn {len(con_lech)} chỗ agent giữ nguyên")
+        # Kiến thức nghề không nằm trong quy định của bài nên vẫn phải soi.
+        if (da_soat or con_lech) and not huong_dan.theo_nghe(de):
+            da_soi.append(ban)
         # Dữ liệu vừa tải về thì không có gì để soi bằng mắt.
         if ban and not da_doi_chieu and buoc.loai != "doc" and ban not in da_soi and len(da_soi) < TRAN_SOI and not het:
             da_soi.append(ban)
@@ -505,7 +541,7 @@ async def lam_buoc(
         return "Đã nhận báo cáo.", bc
 
     async def mot_cong_cu(ten: str, tho: str) -> tuple[Any, BaoCao | None]:
-        nonlocal da_doc_kem, da_lap, so_chan
+        nonlocal da_doc_kem, da_lap, so_chan, script_kq
         if ten in ("bao_cao", "nho_tim", "nho_xem") and ten in co:
             try:
                 args = json.loads(tho or "{}")
@@ -540,11 +576,17 @@ async def lam_buoc(
                 so_chan += 1
                 return ra + doi_so(lap_tinh.GHI_LAI), None
             da_lap = True
+            script_kq = (lap_tinh.SCRIPT, args["script"])
             return ra + lap_tinh.XONG, None
         # Script viết cả tệp kết quả qua công cụ khác cũng phải ghi sổ. Chỉ chặn vài lần, để model không kẹt nếu nó có lý do làm khác.
         if lap_truoc and ten in ("shell", "write_file") and "import " in tho and any(Path(p).name in tho for p in buoc.tep) and lap_tinh.tu_ghi(tho):
             if lap_tinh.co_so(tho):
                 da_lap = True
+                try:
+                    a = json.loads(tho)
+                    script_kq = (str(a["path"]), str(a["content"])) if ten == "write_file" else ("", _script_trong_lenh(str(a["command"])))
+                except (ValueError, KeyError, TypeError):
+                    pass
             elif so_chan < lap_tinh.TRAN_CHAN and con_gio():
                 so_chan += 1
                 return doi_so(lap_tinh.CHUA_LAP), None
@@ -623,6 +665,12 @@ async def lam_buoc(
         if bao_cao is not None:
             return await _ket_thuc(mem, buoc, bao_cao, environment, deadline)
     return await _ket_thuc(mem, buoc, BaoCao(buoc.id, "chua_xong", "hết lượt hoặc hết giờ trước khi báo cáo", luot=luot, het_luot=True), environment, deadline)
+
+
+def _script_trong_lenh(lenh: str) -> str:
+    """Script Python nằm trong heredoc của một lệnh shell; "" nếu không tách được."""
+    m = re.search(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\1\b", lenh, re.S)
+    return m[2] if m else ""
 
 
 def _json_hop_le(tho: str) -> str:

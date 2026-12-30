@@ -331,6 +331,7 @@ flowchart LR
 - **Hướng dẫn dùng công cụ theo loại tệp** (bảng tính, PDF, ảnh, nhiều tệp, web): code nhìn loại tệp của bài rồi chỉ nạp phần cần, không tốn lượt gọi model. Chỉ nói cách dùng công cụ, không nói cách giải bài.
 - `v-swift` hay mở mỗi tệp một lượt dù đã có nội dung, nên lần đầu nó mở một tệp thì kèm luôn mọi tệp chữ nhỏ.
 - Chưa tin lời báo "xong": code kiểm tệp, rồi so với phần mềm (mục 6.5). Chỗ nào code không so được thì model nhìn lại nội dung tệp một lần.
+- **Bài ghi sổ thì đối chiếu từng quy định thay cho tự soi**, vì agent tự soi chỉ thấy điều nó đã nghĩ tới. Trong một request, model điền: mỗi vế chi phối kết quả nào, dòng nào của script làm việc đó cho chính kết quả ấy. Code kiểm dòng được dẫn là code thật và có ảnh hưởng tới kết quả đó, bằng cách lần ngược các biến từ chỗ ghi kết quả. Chỗ không khớp thì trả lại kèm nguyên văn quy định; khớp hết thì nhận luôn. Agent được giữ nguyên script nếu nêu lý do.
 - Nhiều thao tác cùng loại thì thử một mục, đúng rồi gửi các mục còn lại trong một lần chạy script.
 - Tối đa 18 lượt mỗi bước, bài web 30; mấy lượt cuối khóa công cụ đọc, lượt cuối chỉ để báo cáo.
 - Lỗi kỹ thuật thì tự sửa. Quy định hoặc dữ liệu mâu thuẫn thì báo `bat_thuong`, không tự quyết.
@@ -383,6 +384,7 @@ Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v
 | `../cong_cu/doi_chieu.py`, `gui.py` | chạy trong container: so việc phải làm với hiện trạng; gửi biểu mẫu, một hay nhiều mục |
 | `../cong_cu/thu_web.py`, `tach_bang.py` | chạy trong container: tải phần mềm web; đổi bảng trong tệp thành tập |
 | `../cong_cu/ap_quy_tac.py`, `ap_bang_xet.py` | chạy trong container: áp quy tắc và kiểm sổ, kiểm bảng xét |
+| `doi_soat.py` | đối chiếu từng vế quy định với script khi thực thi báo xong |
 | `../cong_cu/nhat_ky.py` | chạy trong container: đọc các tệp nhật ký thành một bảng |
 | `../cong_cu/co_ban.py` | thư viện cho script của model trong container |
 

@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
 sys.dont_write_bytecode = True
 sys.stdout.reconfigure(encoding="utf-8")
 
-from harness.bon_don_vi import huong_dan as hd, lap_tinh as lt, memory as mm, thuc_thi as tt
+from harness.bon_don_vi import doi_soat as ds, huong_dan as hd, lap_tinh as lt, memory as mm, thuc_thi as tt
 from harness.bon_don_vi.plan import Buoc, Plan
 from harness.llm import ModelPool
 
@@ -30,6 +30,8 @@ class Env:
             return NS(return_code=0, stdout=json.dumps(kq), stderr="")
         if "__DOC_KEM__" in lenh:
             return NS(return_code=0, stdout="--- /app/b.txt\nQUY ĐỊNH B", stderr="")
+        if lenh.startswith("cat "):
+            return NS(return_code=1, stdout="", stderr="")
         if "__VERIFY_EOF__" in lenh:
             return NS(return_code=1, stdout="", stderr="")
         if "ghi " in lenh:
@@ -232,8 +234,8 @@ def test_lap_tinh():
     env.tep[RA] = "[1,2]"
     ghi = [("shell", {"command": f"python3 -c 'import json; json.dump([1], open(\"{RA}\", \"w\"))'"})]
     xem = [("shell", {"command": f"python3 -c 'import json; print(json.load(open(\"{RA}\")))'"})]
-    bc, gia, log, _ = lam(ghi, tinh, bao(), bao(), quy_dinh=QD, env=env, giay=200, model_so="x/v-pro")
-    assert [k["model"] for k in gia.kw] == ["x/v-swift", "x/v-pro", "x/v-swift", "x/v-swift"]
+    bc, gia, log, _ = lam(ghi, tinh, bao(), "{}", bao(), quy_dinh=QD, env=env, giay=200, model_so="x/v-pro")
+    assert [k["model"] for k in gia.kw] == ["x/v-swift", "x/v-pro", "x/v-swift", "x/v-swift", "x/v-swift"]
     n = gia.kw[0]["messages"]
     assert "Ghi sổ trước" in n[0]["content"]
     # Script ghi kết quả mà không có sổ thì bị trả lại, dù qua công cụ nào; lời trả lại kèm cách làm và các vế.
@@ -256,6 +258,71 @@ def test_lap_tinh():
     log = lam([("tinh", {"script": "print(1)"})], ghi, bao("bat_thuong"), quy_dinh=QD, giay=200)[2]
     assert lt.MOI_XEM in log.kq[0] and log.kq[1].startswith(lt.CHUA_LAP)
     assert lam([("tinh", "{hỏng")], bao("bat_thuong"), quy_dinh=QD)[2].kq[0].startswith("Error (tinh)")
+
+
+SCRIPT = """NGHI = {"A": [2, 3]}
+so = []
+for d in doc_csv("/tmp/a.csv"):
+    gio = int(d["gio"])
+    if gio in NGHI[d["ten"]]:
+        continue
+    so.append({"gio": gio, "ten": d["ten"]})
+tong = len(so)
+co = set()
+for d in doc_csv("/tmp/a.csv"):
+    gio = int(d["gio"])
+    co.add(gio)
+thieu = [h for h in range(24) if h not in co]
+ghi_json("/app/output/answer.json", {"tong": tong, "thieu": thieu})"""
+
+
+def test_lat_cat():
+    """Dòng nào ảnh hưởng tới kết quả nào; tên biến dùng lại ở vòng lặp khác không bị lẫn."""
+    l = ds._Lat(SCRIPT)
+    assert {1, 5, 6, 8} <= l.dong("tong") and not {10, 12, 13} & l.dong("tong")
+    assert {10, 11, 12, 13} <= l.dong("thieu") and not {1, 5, 6, 7} & l.dong("thieu") and l.dong("la") is None
+    f = lambda s: ds._Lat(s).dong("k")
+    # Giá trị vòng trước mang sang, hàm sửa biến chung, tham số, cột của sổ: đều phải tính là có ảnh hưởng.
+    assert 4 in f("t = 0\nfor x in a:\n    b.append(t)\n    t = x\nr = {'k': b}")
+    assert {2, 3, 4} <= f("so = []\ndef g(v):\n    so.append(v + 1)\ng(7)\nr = {'k': so}")
+    assert 3 in f("def g(v):\n    return v\nn = 5\nr = {'k': g(n)}") and 1 in f("n = 5\nr = {}\nr['k'] = n") and 1 in f("n = 5\nr = dict(k=n)")
+    # `continue` của vòng lặp trong không chi phối lệnh ở ngoài.
+    assert 3 not in f("n = 1\nfor x in a:\n    if x in M: continue\n    b.append(x)\nr = {'k': n}")
+
+
+def test_kiem_doi_soat():
+    ve = {"#Q02.1": "Giờ nghỉ được miễn."}
+    f = lambda ap: ds.kiem({"#Q02.1": ap}, ve, ["tong", "thieu"], SCRIPT)
+    assert f({"ap": {"tong": [5], "thieu": [12]}}) == [] and f({"khong_ap": "định dạng"}) == [] and f({}) == [] and f({"ap": {"la": []}}) == []
+    assert "không thấy dòng nào" in f({"ap": {"thieu": []}})[0] and "không thấy dòng nào" in f({"ap": {"thieu": [99]}})[0]
+    # Dẫn dòng có thật nhưng chỉ dùng cho kết quả khác.
+    x = f({"ap": {"tong": [5], "thieu": [5]}})
+    assert len(x) == 1 and "Giờ nghỉ được miễn." in x[0] and "không ảnh hưởng gì tới `thieu`" in x[0] and "`tong`" not in x[0]
+    assert ds.cac_ket_qua({"/app/output/a.json": '{"x": 1, "y": []}', "/app/output/b.csv": "m,n", "/app/output/c.json": '[{"z": 1}]'}) == ["x", "y", "b.csv", "z"]
+
+
+def test_doi_soat_trong_buoc():
+    goi = lambda s: [("tinh", {"script": s})]
+    lt_ = lambda **ap: json.dumps({f"#Q02.{i}": {"nghia": "x", "ap": ap} if i == 1 else {"nghia": "x", "khong_ap": "định dạng"} for i in range(1, 7)})
+    def env():
+        e = Env()
+        e.tep[RA] = '{"tong": 1, "thieu": []}'
+        return e
+    # Khớp hết thì nhận luôn, không bắt agent tự soi.
+    bc, gia, log, _ = lam(goi(SCRIPT), bao(), lt_(tong=[5]), quy_dinh=QD, env=env(), giay=300)
+    assert bc.trang_thai == "xong" and bc.luot == 2 and len(gia.kw) == 3 and log.kq[-1] == "Đã nhận báo cáo."
+    n = gia.kw[2]["messages"][0]["content"]
+    assert "#Q02.1: Điều 3" in n and "5|     if gio in NGHI" in n and "tong, thieu" in n and "code kiểm sổ" not in n
+    # Có chỗ sót: trả lại nguyên văn vế đó; sửa script thì đối chiếu lại một lần nữa.
+    sua = SCRIPT.replace("if h not in co]", "if h not in co and h not in NGHI['A']]")
+    bc, gia, log, _ = lam(goi(SCRIPT), bao(), lt_(tong=[5], thieu=[]), goi(sua), bao(), lt_(tong=[5], thieu=[13]), quy_dinh=QD, env=env(), giay=300)
+    assert "Đối chiếu từng quy định" in log.kq[1] and "Điều 3. Tiền hoàn" in log.kq[1] and bc.trang_thai == "xong" and len(gia.kw) == 6
+    # Agent giữ nguyên script thì không hỏi lại, chỉ ghi vào báo cáo.
+    bc, gia, _, _ = lam(goi(SCRIPT), bao(), lt_(thieu=[]), bao(), quy_dinh=QD, env=env(), giay=300)
+    assert len(gia.kw) == 4 and any("1 chỗ agent giữ nguyên" in x for x in bc.bang_chung)
+    # Không đối chiếu được thì quay về cách soi cũ.
+    log = lam(goi(SCRIPT), bao(), "{}", bao(), quy_dinh=QD, env=env(), giay=300)[2]
+    assert "Xem như bạn đang kiểm bài của người khác" in log.kq[1]
 
 
 if __name__ == "__main__":
