@@ -5,12 +5,13 @@ Bước xong bình thường thì đi tiếp, không hỏi thêm model. Plan ch�
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .. import verify
-from . import plan as pl, quy_tac, suy_luan, thu_nguon, thuc_thi
+from . import cum, plan as pl, quy_tac, suy_luan, thu_nguon, thuc_thi
 from .memory import dung_memory
 from .plan import Buoc, Plan
 
@@ -192,7 +193,7 @@ def dieu_kien_xet(bc: BaoCao, buoc: Buoc, lan: int, duoc: bool) -> list[str]:
 async def lam_bai(
     *, instruction: str, environment: BaseEnvironment, client: AsyncOpenAI, pool: ModelPool, trajectory: TrajectoryLogger,
     model: str, model_nhanh: str, model_manh: str | None, giai_truoc: bool = False,
-) -> DieuPhoi:
+) -> DieuPhoi | None:
     bat_dau = time.monotonic()
     han = bat_dau + HAN_CHUNG
     dau_vao = await verify.snapshot(environment, instruction, han)
@@ -200,6 +201,11 @@ async def lam_bai(
     # Tải phần mềm web chạy song song với đọc tài liệu nên hầu như không tốn thêm giờ.
     mem, kq = await asyncio.gather(dung_memory(environment, instruction, model=model_nhanh, deadline=bat_dau + 150, **chung), thu_nguon.tai(environment, instruction, bat_dau + 150))
     await thu_nguon.ghi(mem, kq, de=instruction, environment=environment, model=model_nhanh, deadline=bat_dau + 170, **chung)
+    if os.environ.get("HARNESS_CUM") == "thu":
+        # Chỉ để đo: lập cụm rồi dừng, không làm bài. Bản ghi nằm cạnh trajectory.
+        chia = await cum.lap_cum(de=instruction, mem=mem, model=model, deadline=bat_dau + 260, **chung)
+        (trajectory.path.parent / "cum.json").write_text(chia.json() if chia else "null", encoding="utf-8")
+        return None
     plan = await pl.soan_plan(de=instruction, mem=mem, model=model, deadline=bat_dau + 210, **chung)
     d = DieuPhoi(mem, plan, instruction, environment, client, pool, trajectory, dau_vao, bat_dau, model, model_nhanh, model_manh, giai_truoc)
     await d.chay()
