@@ -36,6 +36,14 @@ WRAP_UP_AT_SEC = 480.0
 SCREEN_OUTPUT_INTERIM_AT_SEC = 300.0
 SCREEN_OUTPUT_WRAP_UP_AT_SEC = 430.0
 STOP_NEW_CALLS_AT_SEC = 570.0
+# Cổng chậm (m_000008 chiều 30/12: 20-80 s mỗi lượt thay vì ~5 s) thì mốc giờ cố định đến quá muộn: bài hết giờ khi chưa ghi
+# gì. Nên chốt sớm hơn theo nhịp thật: còn đủ chừng này lượt (theo thời gian trung bình các lượt gần đây) thì nhắc chốt.
+PACE_WRAP_STEPS = 8
+PACE_INTERIM_STEPS = 14
+PACE_WINDOW = 5
+# Không chốt sớm hơn mốc này: vài lượt chạy script lâu ở đầu bài không phải cổng chậm.
+PACE_MIN_WRAP_SEC = 240.0
+PACE_MIN_INTERIM_SEC = 150.0
 # Chỉ để chặn vòng lặp vô tận: bình thường giới hạn giờ dừng bài trước khi tới mức này.
 MAX_MODEL_CALLS = 150
 # Nhiệt độ 0 để ba lượt chấm cho cùng kết quả; khi lặp thì tăng nhẹ để thoát vòng.
@@ -81,6 +89,14 @@ def _add_user(messages: list[dict[str, Any]], text: str) -> None:
         messages[-1]["content"] = f"{messages[-1]['content']}\n\n{text}"
     else:
         messages.append({"role": "user", "content": text})
+
+
+def _pace(starts: list[float]) -> float:
+    """Số giây trung bình mỗi lượt trong vài lượt gần đây; chưa đủ lượt thì 0 (không đổi mốc chốt)."""
+    if len(starts) <= PACE_WINDOW:
+        return 0.0
+    recent = starts[-PACE_WINDOW - 1:]
+    return (recent[-1] - recent[0]) / PACE_WINDOW
 
 
 async def _save_shell(messages: list[dict[str, Any]], saved: dict[str, str], environment: BaseEnvironment, deadline: float) -> None:
@@ -151,6 +167,7 @@ async def run_loop(
     ]
     last_prompt = consecutive_no_tools = verify_blocks = 0
     wrap_up_sent = note_reminded = interim_sent = False
+    step_starts: list[float] = []
     plan_reviewed = plan_gated = False
     screen_output = has_screen and bool(_OUTPUT_PATH_RE.findall(instruction or ""))
     output_only_steps = 0
@@ -192,11 +209,15 @@ async def run_loop(
                 output_only_steps >= MAX_OUTPUT_ONLY_STEPS or not await missing_outputs(environment, instruction, deadline)
             ):
                 break
-            if screen_output and not interim_sent and elapsed >= SCREEN_OUTPUT_INTERIM_AT_SEC:
+            step_starts.append(elapsed)
+            pace = _pace(step_starts)
+            if screen_output and not interim_sent and elapsed >= min(SCREEN_OUTPUT_INTERIM_AT_SEC, max(PACE_MIN_INTERIM_SEC, TASK_BUDGET_SEC - PACE_INTERIM_STEPS * pace)):
                 interim_sent = True
                 if missing := await missing_outputs(environment, instruction, deadline):
                     _add_user(messages, INTERIM_OUTPUT.format(paths=", ".join(missing)))
-            wrap_at = SCREEN_OUTPUT_WRAP_UP_AT_SEC if screen_output else WRAP_UP_AT_SEC
+            wrap_at = min(SCREEN_OUTPUT_WRAP_UP_AT_SEC if screen_output else WRAP_UP_AT_SEC, max(PACE_MIN_WRAP_SEC, TASK_BUDGET_SEC - PACE_WRAP_STEPS * pace))
+            if not wrap_up_sent and elapsed >= wrap_at and elapsed < (SCREEN_OUTPUT_WRAP_UP_AT_SEC if screen_output else WRAP_UP_AT_SEC):
+                trajectory.paced_wrap_up = {"sec": round(elapsed, 1), "pace": round(pace, 1)}
             if not wrap_up_sent and (elapsed >= wrap_at or step >= MAX_MODEL_CALLS - 4 or used >= TOKEN_WRAP_UP or used >= TOKEN_STOP):
                 _add_user(messages, f"{WRAP_UP_PROMPT}{SCREEN_WRAP_UP}" if has_screen else WRAP_UP_PROMPT)
                 wrap_up_sent = True

@@ -76,6 +76,25 @@ def test_gateway_ruined():
     assert agent._gateway_ruined(exc, t)
 
 
+
+def test_pace_wrap_up():
+    from harness import loop
+    assert loop._pace([0, 5, 10]) == 0.0  # chưa đủ lượt
+    assert loop._pace([0, 5, 10, 15, 20, 25]) == 5.0
+    assert loop._pace([0, 5, 10, 60, 110, 160, 210, 260]) == 50.0  # chỉ tính các lượt gần đây
+    # Nhịp bình thường (~5 s) giữ mốc 480 s; nhịp 40 s chốt lúc 265 s; không chốt trước 240 s.
+    wrap = lambda pace: min(loop.WRAP_UP_AT_SEC, max(loop.PACE_MIN_WRAP_SEC, loop.TASK_BUDGET_SEC - loop.PACE_WRAP_STEPS * pace))
+    assert wrap(5.0) == loop.WRAP_UP_AT_SEC
+    assert wrap(40.0) == 265.0
+    assert wrap(90.0) == loop.PACE_MIN_WRAP_SEC
+
+
+def test_gateway_reraise_off_by_default():
+    from harness import agent
+    if os.environ.get("HARNESS_GATEWAY_RERAISE") != "1":
+        assert agent.GATEWAY_RERAISE is False
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"):

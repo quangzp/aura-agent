@@ -69,7 +69,7 @@ class VnptAgent(BaseAgent):
                 )
         except Exception as exc:
             # Bài được chấm theo những gì đã làm trong môi trường, còn harness dừng vì lỗi thì nhận 0 điểm.
-            if not trajectory.steps or _gateway_ruined(exc, trajectory):
+            if not trajectory.steps or (GATEWAY_RERAISE and _gateway_ruined(exc, trajectory)):
                 # track2 tự chạy lại lượt (tối đa 2 lần) khi lỗi gateway nổi lên đúng tên lớp.
                 raise
             trajectory.stop_reason = type(exc).__name__
@@ -80,6 +80,8 @@ class VnptAgent(BaseAgent):
 
 
 # Lỗi gateway làm hỏng cả lượt: số lần cổng chặn gấp đôi số bước đã làm được, kéo dài từ 2 phút.
+# Vòng 2 BTC không chạy lại bài khi lỗi cổng, nên ném lỗi ra là mất trắng bài: mặc định tắt, chỉ bật khi chạy batch vòng 1.
+GATEWAY_RERAISE = os.environ.get("HARNESS_GATEWAY_RERAISE") == "1"
 GATEWAY_ERRORS = ("RateLimitError", "APIConnectionError", "ServiceUnavailableError", "InternalServerError")
 RUINED_MIN_BLOCKS = 30
 RUINED_MIN_SPAN_SEC = 120.0
