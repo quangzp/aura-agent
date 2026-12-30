@@ -238,8 +238,8 @@ async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnviro
         return None
     ma_bang = {n.ma for n in mem.nguon.values() if n.loai == "bảng"}
     ds_tep = (await _liet_ke(environment, deadline))[0]
-    for them in (huong_dan.nhat_ky(de), huong_dan.theo_nghe(de)):
-        thu_vien += f"\n\n{them}" if them else ""
+    if them := huong_dan.theo_nghe(de):
+        thu_vien += f"\n\n{them}"
     quy_dinh = "\n\n".join(m.day_du() for m in mem.muc.values() if not m.bi_thay_boi and m.nguon != ma_de and m.nguon not in ma_bang)
     khung = KHUNG.format(khung="\n".join(ra["khung"])) if ra["khung"] else ""
     # Nhiều tệp chữ cùng thư mục là hộp thư, tập biên bản: thiếu một cái là sai một mục mà không ai thấy.

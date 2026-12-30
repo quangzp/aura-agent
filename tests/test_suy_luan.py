@@ -38,7 +38,7 @@ def mau(lon=False):
     mem.them_muc("quy_dinh", n.ma, "điều kiện duyệt", "QUY ĐỊNH DUYỆT {ngoặc nhọn}")
     mem.them_muc("ngoai_le", n.ma, "khách nội bộ", "NGOẠI LỆ NỘI BỘ")
     if lon:
-        mem.them_muc("du_lieu", n.ma, "bảng", "An " * 5000)
+        mem.them_muc("du_lieu", n.ma, "bảng", "An " * 25000)
     mem.them_ket_qua("B1", "danh sách đơn", "KẾT QUẢ B1")
     mem.them_ket_qua("B9", "việc khác", "KẾT QUẢ B9")
     b = [Buoc("B1", "đọc", "doc"), Buoc("B2", "tính", "tinh", ["B1"]), Buoc("B3", "Xét đơn", "tinh", ["B2"], can_du_lieu=["#Q01"], muc_suy_luan="thap", tep=["/tmp/a.json"], so_muc=3)]

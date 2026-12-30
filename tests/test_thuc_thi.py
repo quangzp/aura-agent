@@ -116,7 +116,7 @@ def test_thu_vien():
     sys.path.insert(0, str(tt._CO_BAN.parent))
     import co_ban
     ham = {k: v for k, v in vars(co_ban).items() if inspect.isfunction(v) and not k.startswith("_")}
-    assert set(re.findall(r"\b([a-z_]+)\(", tt.THU_VIEN + tt.THU_VIEN_WEB + hd.NHAT_KY)) == set(ham)
+    assert set(re.findall(r"\b([a-z_]+)\(", tt.THU_VIEN + tt.THU_VIEN_WEB)) == set(ham)
     for ten, ts in re.findall(r"\b([a-z_]+)\(([^)]*=[^)]*)\)", tt.THU_VIEN):
         assert set(re.findall(r"(\w+)=", ts)) <= set(inspect.signature(ham[ten]).parameters), ten
 
@@ -205,7 +205,6 @@ def test_huong_dan_theo_tep():
     assert f("", "/app/a.XLSX", "/app/b.pdf", "/app/c.jpg") == ["Bảng tính", "Tài liệu PDF", "Ảnh"]
     # Tệp kết quả và tệp trên web chỉ có trong lời đề.
     assert f("Ghi vào bao_cao.xlsx.") == ["Bảng tính"] and f("", *(f"/app/{i}.txt" for i in range(8))) == ["Nhiều tệp"]
-    assert f("Đọc /app/logs/ rồi tổng hợp") == f("", "/app/x/may_1.log.gz") == ["Tệp nhật ký"] and f("Ghi nhật ký thi công vào catalog.csv") == []
     # Chỉ được nhắc công cụ mà đơn vị này có.
     ca = "\n".join((hd.BANG_TINH, hd.PDF, hd.ANH, hd.NHIEU))
     assert "`note`" not in ca and "finish" not in ca and all(x in tt.THU_VIEN for x in ("sua_xlsx", "doi_tien", "doi_ngay", "doc_xlsx", "vung"))

@@ -347,6 +347,36 @@ def test_dung_memory():
     assert "quét lỗi" in mem.map() and mem.muc
 
 
+def test_nhat_ky_vao_memory():
+    """Log thành một bảng trong memory; không chép chữ thô, không tốn lượt model. Tệp chưa tách được thì nói rõ."""
+    with tempfile.TemporaryDirectory() as d:
+        g = Path(d) / "app"
+        (g / "logs").mkdir(parents=True)
+        for i in range(5):
+            (g / "logs" / f"a.log.{i}").write_text(f"2026-02-15T0{i}:00:00Z ERROR auth [ERR-{i}] sập\n2026-02-15T0{i}:30:00Z INFO auth ổn\n", encoding="utf-8")
+        (g / "logs" / "la.log").write_text("dòng lạ một\ndòng lạ hai\n", encoding="utf-8")
+        ra = subprocess.run([sys.executable, "-B", str(KIT / "harness/bon_don_vi/quet.py"), str(g), "--nhu", "/app", "--nhat-ky", f"{d}/nk.csv"], capture_output=True, encoding="utf-8")
+        assert ra.returncode == 0, ra.stderr
+        assert len(Path(f"{d}/nk.csv").read_text(encoding="utf-8").splitlines()) == 11
+        assert "nhat_ky" not in {t["loai"] for t in quet(g).values()}  # không xin bảng thì quét như cũ
+    q = json.loads(ra.stdout)
+
+    class E(Env):
+        async def exec(self, lenh, **kw):
+            return NS(return_code=0, stdout=json.dumps(q) if "quet.py" in lenh else "", stderr="")
+    mem, log = dung(E([]), Gia(*["hỏng"] * 4), "Đọc /app/logs/. Ghi /app/output/a.json.")
+    k = [m for m in mem.muc.values() if "10 bản ghi" in m.nguyen_van]
+    assert len(k) == 1 and k[0].loai == "du_lieu" and "auth: ERROR 5, INFO 5" in k[0].nguyen_van
+    assert list(mem.chu_code) == ["/app/logs/la.log"] and len(log.goi) == 4  # đề và tệp lạ, mỗi nguồn hai lần thử
+    assert "CHƯA tách được" in mem.map() and "2 bản ghi đã có trong" in mem.map()
+
+    class Vo(Env):  # phần nhật ký vỡ: quét lại không có nó
+        async def exec(self, lenh, **kw):
+            return NS(return_code=1, stdout="", stderr="vỡ") if "--nhat-ky" in lenh else await super().exec(lenh, **kw)
+    mem, _ = dung(Vo([{"duong_dan": "/app/files/a.txt", "loai": "van_ban", "kich_thuoc": 9, "chu": QUY_CHE}]), Gia(*["hỏng"] * 4))
+    assert "quét lỗi" not in mem.map() and "/app/files/a.txt" in mem.chu_code
+
+
 def test_nhieu_anh():
     """Hơn MAX_ANH ảnh thì chép cả loạt; loạt hỏng thì vẫn thử từng ảnh, không làm hỏng memory."""
     tep = [{"duong_dan": f"/app/files/p{i}.png", "loai": "anh", "kich_thuoc": 9} for i in range(9)]

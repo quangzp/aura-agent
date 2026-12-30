@@ -59,28 +59,41 @@ def test_tep_that(d):
         assert tep_that.tep_gia(p) is gia, ten
 
 
-def test_doc_nhat_ky(d):
+def test_nhat_ky(d):
     import gzip
+    import nhat_ky as nk
     (d / "a.log").write_text(
         '2026-02-15T05:43:10Z ERROR auth [ERR-103] Hết giờ chờ\n    at A.b(C.java:1)\nCaused by: ERROR X [ERR-103]\n\n'
-        '{"timestamp": "14/02/2026 21:44:18", "tz": "UTC", "severity": "ERROR", "service": "edge-v2", "err_code": "ERR-108", "detail": "Lỗi \\"a\\""}\n'
+        '{"timestamp": "14/02/2026 21:44:18", "tz": "UTC", "severity": "ERROR", "service": "edge-v2", "err_code": "ERR-108", "detail": "Lỗi \\"a\\"", "trace_id": "t9"}\n'
         'ts="15-02-2026 08:29:50" tz=+07:00 level=error svc=svc-alpha err=ERR-116 msg="a=b \\"c\\""\n'
         '[15/02/2026 07:00:00 +0700] WARN svc.x (ERR-9) [PROBE] có ERROR trong lời\n', encoding="utf-8")
     with gzip.open(d / "a.log.1.gz", "wt", encoding="utf-8") as f:
         f.write("2026-02-15 09:00:00,250 +07:00 - billing - INFO - ổn\n2026-02-15 10:00:00+07:00 [ERROR] [gate/way-2]: sập ERR-5 rồi\n")
-    r = cb.doc_nhat_ky(d)
-    assert [(str(x["gio"])[:19], x["muc"], x["dich_vu"], x["ma_loi"]) for x in r] == [
+    ds = [r for t in ("a.log", "a.log.1.gz") for r in nk.thu(str(d / t), f"/app/{t}")[0]]
+    nd = nk.ghi(ds, [], str(d / "nk.csv"))["noi_dung"]
+    r = cb.doc_csv(d / "nk.csv")
+    assert [(x["gio_vn"][:19], x["muc"], x["dich_vu"], x["ma_loi"]) for x in r] == [
         ("2026-02-15 04:44:18", "ERROR", "edge-v2", "ERR-108"), ("2026-02-15 07:00:00", "WARN", "svc.x", "ERR-9"), ("2026-02-15 08:29:50", "ERROR", "svc-alpha", "ERR-116"),
-        ("2026-02-15 09:00:00", "INFO", "billing", None), ("2026-02-15 10:00:00", "ERROR", "gate/way-2", None), ("2026-02-15 12:43:10", "ERROR", "auth", "ERR-103")], r
-    assert len(r[-1]["phu"]) == 2 and r[-1]["_dong"] == 1 and r[1]["chu"].startswith("(ERR-9) [PROBE]") and r[2]["chu"] == 'a=b "c"' and r[0]["chu"] == 'Lỗi "a"'
-    assert str(cb.doc_nhat_ky(d / "a.log", mui_gio=0)[-1]["gio"]) == "2026-02-15 05:43:10"
-    (d / "b.log").write_text("2026-02-15 01:00:00 INFO a ổn\n", encoding="utf-8")
-    assert "mui_goc" in loi(cb.doc_nhat_ky, d / "b.log") and str(cb.doc_nhat_ky(d / "b.log", mui_goc=0)[0]["gio"]) == "2026-02-15 08:00:00"
-    # Dòng lạ, dòng phụ mồ côi, múi giờ lạ: không bao giờ bỏ lặng.
-    (d / "c.log").write_text("   at mồ côi\n=== bắt đầu ===\n2026-02-15T01:00:00Z INFO a ổn\n2026-02-15T01:00:00Z không có mức\nts=\"15-02-2026 01:00:00\" tz=XYZ level=INFO svc=a\n2026-13-15T01:00:00Z INFO a x\n", encoding="utf-8")
-    e = loi(cb.doc_nhat_ky, d / "c.log")
-    assert e.startswith("5 dòng") and "c.log:2" in e and "XYZ" in e and "không có thật" in e, e
-    assert len(cb.doc_nhat_ky([d / "c.log"], bo_dong_la=True)) == 1
+        ("2026-02-15 09:00:00", "INFO", "billing", ""), ("2026-02-15 10:00:00", "ERROR", "gate/way-2", ""), ("2026-02-15 12:43:10", "ERROR", "auth", "ERR-103")], r
+    assert "Caused by" in r[-1]["dong_phu"] and r[-1]["dong"] == "1" and r[-1]["tep"] == "/app/a.log" and r[1]["noi_dung"].startswith("(ERR-9) [PROBE]")
+    assert r[2]["noi_dung"] == 'a=b "c"' and "t9" in r[0]["khac"] and "6 bản ghi" in nd and "SS.ffffff" in nd and {len(x["gio_vn"]) for x in r} == {26} and "CHÚ Ý" not in nd
+    # Không ghi múi giờ thì giữ nguyên giờ và nói rõ; bản ghi trùng cũng nói rõ.
+    (d / "b.log").write_text("2026-02-15 01:00:00 INFO a ổn\n" * 2, encoding="utf-8")
+    ds, _, _ = nk.thu(str(d / "b.log"), "/app/b.log")
+    nd = nk.ghi(ds, [], str(d / "b.csv"))["noi_dung"]
+    assert cb.doc_csv(d / "b.csv")[0]["gio_vn"] == "2026-02-15 01:00:00" and "2 bản ghi có mui_goc trống" in nd and "1 bản ghi trùng" in nd
+    # Dòng lạ không bao giờ mất lặng; quá nhiều dòng lạ thì để nguyên cả tệp.
+    la = '   at mồ côi\n=== bắt đầu ===\nts="15-02-2026 01:00:00" tz=XYZ level=INFO svc=a\n2026-13-15T01:00:00Z INFO a x\n'
+    (d / "c.log").write_text(la + "2026-02-15T01:00:00Z INFO a ổn\n" * 20, encoding="utf-8")
+    ds, dl, _ = nk.thu(str(d / "c.log"), "/app/c.log")
+    nd = nk.ghi(ds, dl, str(d / "c.csv"))["noi_dung"]
+    assert len(ds) == 20 and "4 dòng KHÔNG có trong bảng" in nd and "=== bắt đầu ===" in nd and "XYZ" in nd and "mồ côi" in nd, nd
+    (d / "e.log").write_text(la + "2026-02-15T01:00:00Z INFO a ổn\n", encoding="utf-8")
+    ds, _, ly_do = nk.thu(str(d / "e.log"), "/app/e.log")
+    assert ds is None and "4 dòng" in ly_do
+    # Văn bản thường không bị nhận nhầm và cũng không bị kêu là nhật ký hỏng.
+    (d / "x.txt").write_text("Điều 1. Ngày 15/02/2026 có lỗi\n", encoding="utf-8")
+    assert nk.thu(str(d / "x.txt"), "/app/files/x.txt") == (None, [], "")
 
 
 def test_doc_chu(d):

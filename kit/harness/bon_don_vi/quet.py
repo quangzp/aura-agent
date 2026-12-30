@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Chạy trong container: liệt kê mọi tệp của bài, lấy chữ và mô tả các bảng, in ra một JSON (chỉ đọc).
 
-Dùng: python3 quet.py THƯ_MỤC [--nhu ĐƯỜNG_DẪN_GHI_RA]. Cần doc.py nằm cùng chỗ (hoặc ở ../cong_cu).
+Dùng: python3 quet.py THƯ_MỤC [--nhu ĐƯỜNG_DẪN_GHI_RA] [--nhat-ky TỆP_CSV]. Cần doc.py nằm cùng chỗ (hoặc ở ../cong_cu).
+Có --nhat-ky thì mọi tệp nhật ký được đọc thành một bảng ghi vào TỆP_CSV (nhat_ky.py).
 Bảng do code đọc để model không phải chép số liệu.
 """
+import argparse
 import codecs
 import csv
 import datetime
@@ -195,8 +197,15 @@ def quet_tep(path):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    goc = sys.argv[1]
-    nhu = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--nhu" else goc
+    ap = argparse.ArgumentParser()
+    ap.add_argument("goc")
+    ap.add_argument("--nhu")
+    ap.add_argument("--nhat-ky")
+    a = ap.parse_args()
+    goc, nhu = a.goc, a.nhu or a.goc
+    if a.nhat_ky:
+        import nhat_ky
+    ban_ghi, dong_la = [], []
     tep = []
     for r, ds, ns in os.walk(goc):
         ds[:] = sorted(d for d in ds if os.path.join(r, d) != os.path.join(goc, "output"))
@@ -209,6 +218,15 @@ def main():
             t = quet_tep(p)
         except Exception as e:
             t = {"loai": "khac", "loi": f"{type(e).__name__}: {e}"[:300]}
+        ten = nhu.rstrip("/") + "/" + os.path.relpath(p, goc).replace(os.sep, "/")
+        if a.nhat_ky and t["loai"] == "van_ban":
+            ds, la, ly_do = nhat_ky.thu(p, ten)
+            if ds:
+                ban_ghi += ds
+                dong_la += la
+                t = {"kich_thuoc": t["kich_thuoc"], "loai": "nhat_ky", "so": len(ds), "la": len(la)}
+            elif ly_do:
+                t["nhat_ky_loi"] = ly_do
         for k in ("chu", "trang"):
             if k in t:
                 dai = len(t[k]) if k == "chu" else sum(map(len, t[k]))
@@ -224,9 +242,12 @@ def main():
                         t[k] = giu
                     dai = min(dai, MAX_CHU)
                 tong += dai
-        t["duong_dan"] = nhu.rstrip("/") + "/" + os.path.relpath(p, goc).replace(os.sep, "/")
+        t["duong_dan"] = ten
         out.append(t)
-    print(json.dumps({"tep": out, "bo_qua": max(0, len(tep) - MAX_TEP)}, ensure_ascii=False))
+    ra = {"tep": out, "bo_qua": max(0, len(tep) - MAX_TEP)}
+    if ban_ghi:
+        ra["nhat_ky"] = nhat_ky.ghi(ban_ghi, dong_la, a.nhat_ky)
+    print(json.dumps(ra, ensure_ascii=False))
 
 
 if __name__ == "__main__":

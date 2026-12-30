@@ -44,6 +44,8 @@ MAX_ANH = 6
 # Chữ của PDF và ảnh dạng tệp, để script đọc. CHU_CHEP ghi tệp nào là chữ chép từ bản scan.
 THU_MUC_CHU = "/tmp/chu"
 CHU_CHEP = "/tmp/chu_chep.json"
+# Mọi tệp nhật ký đọc được, gộp thành một bảng (cong_cu/nhat_ky.py).
+BANG_NHAT_KY = "/tmp/nhat_ky.csv"
 # Nhiều ảnh hơn thế thì chép cả loạt, mỗi request vài ảnh, tới hạn này.
 MAX_ANH_LOAT = 60
 NHIEU_SCAN = 3
@@ -408,9 +410,11 @@ def mo_ta_bang(b: dict[str, Any], duong_dan: str) -> tuple[str, str]:
 async def _quet(environment: BaseEnvironment, deadline: float) -> dict[str, Any]:
     het = max(1, min(60, int(deadline - time.monotonic())))
     await environment.exec(f"mkdir -p {CONG_CU}", timeout_sec=10)
-    for p in (_HERE / "quet.py", _HERE.parent / "cong_cu" / "doc.py", _HERE.parent / "cong_cu" / "tep_that.py", _HERE.parent / "cong_cu" / "thu_vien.zip"):
+    for p in (_HERE / "quet.py", _HERE.parent / "cong_cu" / "doc.py", _HERE.parent / "cong_cu" / "tep_that.py", _HERE.parent / "cong_cu" / "co_ban.py", _HERE.parent / "cong_cu" / "nhat_ky.py", _HERE.parent / "cong_cu" / "thu_vien.zip"):
         await asyncio.wait_for(environment.upload_file(p, f"{CONG_CU}/{p.name}"), het)
-    res = await environment.exec(f"python3 {CONG_CU}/quet.py /app", timeout_sec=het)
+    res = await environment.exec(f"python3 {CONG_CU}/quet.py /app --nhat-ky {BANG_NHAT_KY}", timeout_sec=het)
+    if res.return_code:  # hỏng ở phần nhật ký thì vẫn phải có phần còn lại
+        res = await environment.exec(f"python3 {CONG_CU}/quet.py /app", timeout_sec=max(1, min(60, int(deadline - time.monotonic()))))
     if res.return_code:
         raise RuntimeError((res.stderr or res.stdout or "").strip()[-300:])
     return json.loads(res.stdout)
@@ -539,9 +543,16 @@ async def dung_memory(
             pass  # tệp nào chưa có chữ thì đọc riêng ở dưới
     nguon_tep: dict[str, Nguon] = {}
     for t in tep:
-        n = nguon_tep[t["duong_dan"]] = mem.them_nguon(t["duong_dan"], {"van_ban": "văn bản", "bang": "bảng", "anh": "ảnh", "khac": "tệp khác"}.get(t["loai"], t["loai"]))
+        n = nguon_tep[t["duong_dan"]] = mem.them_nguon(t["duong_dan"], {"van_ban": "văn bản", "nhat_ky": "nhật ký", "bang": "bảng", "anh": "ảnh", "khac": "tệp khác"}.get(t["loai"], t["loai"]))
         if t["loai"] == "khac":
             n.trang_thai = f"CHƯA ĐỌC{f', lỗi {t['loi']}' if t.get('loi') else ''}"
+        if t["loai"] == "nhat_ky":
+            n.tom_tat = f"{t['so']} bản ghi đã có trong {BANG_NHAT_KY}{f', {t['la']} dòng chưa hiểu' if t['la'] else ''}"
+        if t.get("nhat_ky_loi"):
+            n.nghi_ngo = f"nhật ký CHƯA tách được thành bảng nên script phải tự tách: {t['nhat_ky_loi']}"
+    if nk := quet.get("nhat_ky"):
+        n = mem.them_nguon(BANG_NHAT_KY, "nhật ký", tom_tat=nk["mo_ta"])
+        mem.them_muc("du_lieu", n.ma, nk["mo_ta"], nk["noi_dung"])
     if quet["bo_qua"]:
         mem.quan_he.append(f"còn {quet['bo_qua']} tệp chưa liệt kê")
     for url in dict.fromkeys(re.findall(r"https?://[\w.:/-]*[\w/]", instruction)):
@@ -577,8 +588,8 @@ async def dung_memory(
             pass  # ảnh nào chưa có chữ thì chép riêng ở dưới, tới MAX_ANH
         anh = [p for p in anh if p not in chu_anh]
     anh = anh[:MAX_ANH]
-    ket = await asyncio.gather(*(mot_tep(t, t["duong_dan"] in anh) for t in tep if t["loai"] != "bang"), return_exceptions=True)
-    for t, k in zip([t for t in tep if t["loai"] != "bang"], ket):
+    ket = await asyncio.gather(*(mot_tep(t, t["duong_dan"] in anh) for t in tep if t["loai"] not in ("bang", "nhat_ky")), return_exceptions=True)
+    for t, k in zip([t for t in tep if t["loai"] not in ("bang", "nhat_ky")], ket):
         if isinstance(k, BaseException):
             nguon_tep[t["duong_dan"]].trang_thai = f"CHƯA ĐỌC, lỗi {type(k).__name__}"
         elif k is not None and k[1]:

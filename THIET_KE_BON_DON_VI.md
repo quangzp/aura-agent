@@ -207,6 +207,7 @@ Mã: `#Q` quy định, `#Y` yêu cầu, `#D` dữ liệu, `#K` kết quả bư�
 - Câu không thuộc mục nào thành `chua_phan_loai`, để đơn vị plan thấy.
 - Câu viết "theo Điều 3" được code nối với Điều 3.
 - Bảng do code đọc, không nhờ model.
+- Nhật ký cũng do code đọc: mọi tệp gộp thành một bảng đã đổi về giờ Việt Nam, memory chỉ giữ mô tả bảng. Code không áp quy định nào. Dòng không hiểu, giờ thiếu múi giờ được nêu rõ; tệp không tách được thì đưa nguyên văn.
 - Mục bị thay thế được đánh dấu, không xóa.
 - Map ghi rõ nguồn nào có thể sai (chữ từ ảnh, bản scan) và nguồn nào `CHƯA ĐỌC`.
 - Model hỏng thì code gom theo từng điều.
@@ -382,6 +383,7 @@ Token: ghi chú của đội nói vòng 2 tính `v-flash` ×1, `v-swift` ×2, `v
 | `../cong_cu/doi_chieu.py`, `gui.py` | chạy trong container: so việc phải làm với hiện trạng; gửi biểu mẫu, một hay nhiều mục |
 | `../cong_cu/thu_web.py`, `tach_bang.py` | chạy trong container: tải phần mềm web; đổi bảng trong tệp thành tập |
 | `../cong_cu/ap_quy_tac.py`, `ap_bang_xet.py` | chạy trong container: áp quy tắc và kiểm sổ, kiểm bảng xét |
+| `../cong_cu/nhat_ky.py` | chạy trong container: đọc các tệp nhật ký thành một bảng |
 | `../cong_cu/co_ban.py` | thư viện cho script của model trong container |
 
 Dùng lại `llm.py` (thử lại, đổi model), `tools.py`, `documents.py`, `screen.py`, `verify.py`, `trajectory.py`. Mọi request của cả bốn đơn vị phải có trong `trajectory.json`.
