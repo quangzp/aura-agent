@@ -238,10 +238,8 @@ async def nhac_tep(mem: Memory, de: str, tep: list[str], environment: BaseEnviro
         return None
     ma_bang = {n.ma for n in mem.nguon.values() if n.loai == "bảng"}
     ds_tep = (await _liet_ke(environment, deadline))[0]
-    if huong_dan.SAO_LUU in huong_dan.chon(de, []):
-        thu_vien += "\n\n" + huong_dan.SAO_LUU
-    if co := [f"{n.ma} = {n.ten}" for n in mem.nguon.values() if n.ma not in ma_bang and n.ma != ma_de]:
-        ds_tep += "\nMã nguồn ghi ở từng mục quy định: " + "; ".join(co)
+    if nghe := huong_dan.theo_nghe(de):
+        thu_vien += "\n\n" + nghe
     quy_dinh = "\n\n".join(m.day_du() for m in mem.muc.values() if not m.bi_thay_boi and m.nguon != ma_de and m.nguon not in ma_bang)
     khung = KHUNG.format(khung="\n".join(ra["khung"])) if ra["khung"] else ""
     # Nhiều tệp chữ cùng thư mục là hộp thư, tập biên bản: thiếu một cái là sai một mục mà không ai thấy.
@@ -457,4 +455,31 @@ async def ap(script: str, tep: list[str], environment: BaseEnvironment, deadline
     except Exception as exc:
         return "", [f"không chạy được: {exc}"]
     i = ra.find("CHƯA ĐẠT: ")
-    return ra, [] if i < 0 else [ra[-2500:] if kieu == "tep" else ra[i:]]
+    if i < 0:
+        return ra, []
+    return ra, [ra[-2500:] + await _chu_tep_loi(ra[-2500:], environment, deadline) if kieu == "tep" else ra[i:]]
+
+
+async def _chu_tep_loi(loi: str, environment: BaseEnvironment, deadline: float) -> str:
+    """Chữ của tệp mà thông báo lỗi nhắc tới: không nhìn thấy nó thì model chỉ sửa mò."""
+    ten = list(dict.fromkeys(re.findall(r"[\w./-]+\.(?:pdf|png|jpe?g|docx|txt|eml|html?)\b", loi)))[:3]
+    if not ten or "Error" not in loi:
+        return ""
+    lenh = f"cd /tmp/cong_cu && python3 - {' '.join(map(shlex.quote, ten))} <<'__CHU_LOI__'\n{_CHU_LOI}\n__CHU_LOI__"
+    try:
+        return await chay(environment, lenh, min(15, deadline - time.monotonic()))
+    except Exception:
+        return ""
+
+
+_CHU_LOI = """
+import os, sys
+from co_ban import doc_chu
+moi = [os.path.join(d, f) for d, _, fs in os.walk("/app") if not d.startswith("/app/output") for f in fs]
+for ten in sys.argv[1:]:
+    for p in [p for p in moi if p.endswith("/" + ten.lstrip("/"))][:1]:
+        try:
+            print(f"\\nChữ của {p}, nguyên văn:\\n{doc_chu(p)[:1500]}")
+        except Exception as e:
+            print(f"\\n{e}")
+"""

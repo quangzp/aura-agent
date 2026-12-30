@@ -39,6 +39,7 @@ UNREAD_MARKER = "[chưa đọc được]"
 IMAGE_TEXT_BUDGET_SEC = 40.0
 TRANSCRIBE_PROMPT = (
     "Chép lại nguyên văn toàn bộ chữ trong ảnh, giữ dấu tiếng Việt, số và mã đúng từng ký tự. "
+    "Mã viết tắt, tên tệp không dấu thì chép không dấu, đừng thêm dấu hay sửa chính tả (HDLD không thành HĐLĐ). "
     "Bảng thì mỗi hàng một dòng, các ô cách nhau bằng ' | '. "
     "Chỉ ghi chú 'gạch ngang' hay đánh dấu ✓/✗ khi nhìn thấy rõ trên ảnh. Chỉ trả nội dung."
 )

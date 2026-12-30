@@ -223,7 +223,7 @@ def doc_nhieu_trang(urls):
 
 
 def doi_ngay(x, thu_tu="dmy"):
-    """datetime.date từ ô ngày hoặc chữ như 05/03/2026, 5-3-2026, 2026-03-05. Ngày không có thật thì ValueError.
+    """datetime.date từ ô ngày hoặc chữ như 05/03/2026, 5-3-2026, 2026-03-05, ngày 05 tháng 03 năm 2026. Ngày không có thật thì ValueError.
 
     `thu_tu` ("dmy" hoặc "mdy") cho dạng năm đứng cuối; năm 4 chữ số đứng đầu luôn là năm-tháng-ngày.
     """
@@ -238,12 +238,24 @@ def doi_ngay(x, thu_tu="dmy"):
         nam, thang, ng = m[1], m[3], m[4]
     elif m := re.fullmatch(r"(\d{1,2})([-/.])(\d{1,2})\2(\d{4})", s, re.A):
         nam, (ng, thang) = m[4], (m[1], m[3]) if thu_tu == "dmy" else (m[3], m[1])
+    elif m := re.fullmatch(r"(?:ngày\s+)?(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})", s, re.A | re.I):
+        ng, thang, nam = m.groups()
     else:
         raise ValueError(f"không phải ngày: {x!r}")
     try:
         return dt.date(int(nam), int(thang), int(ng))
     except ValueError:
         raise ValueError(f"ngày không có thật: {x!r}") from None
+
+
+def ngay_sau(chu, nhan):
+    """Ngày đứng ngay sau `nhan` ("Ngày phê duyệt cuối") trong đoạn chữ, viết kiểu nào doi_ngay hiểu cũng được. Không có, hoặc các chỗ ghi khác nhau, thì ValueError."""
+    kieu = r"\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?:ngày\s+)?\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4}"
+    nhan = r"\s+".join(map(re.escape, nhan.split()))
+    co = {doi_ngay(" ".join(x.split())) for x in re.findall(rf"{nhan}[\s:|*-]*(?:là\s+|ngày\s+)?({kieu})", chu, re.I)}
+    if len(co) != 1:
+        raise ValueError(f"{'nhiều ngày khác nhau' if co else 'không có ngày'} sau {nhan!r} trong: {chu[:500]!r}")
+    return co.pop()
 
 
 def doi_thang(x):

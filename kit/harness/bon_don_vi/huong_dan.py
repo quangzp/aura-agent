@@ -38,11 +38,16 @@ SAO_LUU = """## Sao lưu, phiên bản
 - Một mắt xích bị loại thì mọi gói nối sau nó trong chuỗi cũng bị loại."""
 
 
+def theo_nghe(de: str) -> str:
+    """Kiến thức nghề mà quy định thường coi là hiển nhiên nên không viết rõ; nhắc cả lúc làm và lúc soi lại kết quả."""
+    return SAO_LUU if re.search(r"sao lưu|backup", de, re.I) else ""
+
+
 def chon(de: str, tep: Iterable[str]) -> list[str]:
     """Các đoạn hướng dẫn hợp với bài. `tep`: tệp đầu vào có trong container; tệp kết quả hay tệp trên web thì lấy theo lời đề."""
     tep = list(tep)
     duoi = {p.rsplit(".", 1)[-1].lower() for p in tep if "." in p.rsplit("/", 1)[-1]}
     duoi |= {d.lower() for d in re.findall(r"\.(xlsx|pdf|png|jpe?g)\b", de, re.I)}
     return [
-        doan for doan, can in ((BANG_TINH, "xlsx" in duoi), (PDF, "pdf" in duoi), (ANH, bool(duoi & _ANH)), (NHIEU, len(tep) >= NHIEU_TEP), (SAO_LUU, bool(re.search(r"sao lưu|backup", de, re.I)))) if can
+        doan for doan, can in ((BANG_TINH, "xlsx" in duoi), (PDF, "pdf" in duoi), (ANH, bool(duoi & _ANH)), (NHIEU, len(tep) >= NHIEU_TEP), (theo_nghe(de), bool(theo_nghe(de)))) if can
     ]

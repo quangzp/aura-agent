@@ -85,6 +85,7 @@ class Muc:
     dieu: str | None = None
     can_doc: list[str] = field(default_factory=list)
     bi_thay_boi: str | None = None
+    tep: str = ""  # tệp gốc, để script gọi đúng tên thay vì đoán theo mã nguồn
 
     def ten(self) -> str:
         dieu = f", {self.dieu if self.dieu.startswith('mục') else f'Điều {self.dieu}'}" if self.dieu else ""
@@ -93,7 +94,7 @@ class Muc:
     def day_du(self) -> str:
         thay = f" (ĐÃ BỊ THAY BỞI {self.bi_thay_boi})" if self.bi_thay_boi else ""
         trang = f", trang {self.trang}" if self.trang else ""
-        return f"{self.ma} [{self.loai}, {self.nguon}{trang}]{thay}\n{self.nguyen_van}"
+        return f"{self.ma} [{self.loai}, {self.nguon}{f' {self.tep}' if self.tep else ''}{trang}]{thay}\n{self.nguyen_van}"
 
 
 @dataclass
@@ -132,6 +133,8 @@ class Memory:
         self.thieu: list[str] = []
         # Chữ đã chép trọn từ bản scan và ảnh, theo đường dẫn tệp gốc.
         self.chu_chep: dict[str, str] = {}
+        # Chữ của tài liệu đọc được bằng code, để thư mục chữ có đủ mọi tài liệu chứ không chỉ bản scan.
+        self.chu_code: dict[str, str] = {}
         self.tran_nho = TRAN_DUA_HET
         self.tran_goi = dict(TRAN_GOI)
         # Những lần đơn vị khác phải xin thêm, để biết gói chọn thiếu gì.
@@ -150,6 +153,8 @@ class Memory:
         dau = CHU_DAU[loai]
         self._dem[dau] += 1
         m = Muc(f"#{dau}{self._dem[dau]:02d}", loai, nguon, mo_ta or " ".join(nguyen_van.split())[:100], nguyen_van, **kw)
+        if (n := self.nguon.get(nguon)) and n.ten.startswith("/app/"):
+            m.tep = n.ten.removeprefix("/app/")
         self.muc[m.ma] = m
         self._tu[m.ma] = tu_khoa(f"{m.mo_ta} {m.nguyen_van[:4000]}")
         return m
@@ -459,17 +464,18 @@ def tep_chu(duong_dan: str) -> str:
     return f"{THU_MUC_CHU}/{duong_dan.removeprefix('/app/').strip('/').replace('/', '_')}.txt"
 
 
-async def _ghi_chu_chep(environment: BaseEnvironment, chu_chep: dict[str, str], deadline: float) -> None:
-    """Ghi chữ đã chép từ bản scan và ảnh thành tệp, để script tra được mà không phải đọc lại bằng model."""
-    if not chu_chep:
+async def _ghi_chu_chep(environment: BaseEnvironment, chu_chep: dict[str, str], deadline: float, chu_code: dict[str, str] | None = None) -> None:
+    """Ghi chữ của mọi tài liệu, nhất là chữ đã chép từ bản scan và ảnh, thành tệp, để script tra được mà không phải đọc lại bằng model."""
+    if not chu_chep and not chu_code:
         return
+    muc = {p: [tep_chu(p), chu, "chữ đã tách"] for p, chu in (chu_code or {}).items()} | {p: [tep_chu(p), chu, "chữ chép từ bản scan"] for p, chu in chu_chep.items()}
     with tempfile.TemporaryDirectory() as d:
         goc = Path(d) / "chu_chep.json"
-        goc.write_text(json.dumps({p: [tep_chu(p), chu] for p, chu in chu_chep.items()}, ensure_ascii=False), encoding="utf-8")
+        goc.write_text(json.dumps(muc, ensure_ascii=False), encoding="utf-8")
         try:
             await environment.exec(f"mkdir -p {THU_MUC_CHU}", timeout_sec=10)
             await asyncio.wait_for(environment.upload_file(goc, CHU_CHEP), max(5, min(20, deadline - time.monotonic())))
-            await environment.exec(f"python3 -c 'import json\nfor r, c in json.load(open(\"{CHU_CHEP}\", encoding=\"utf-8\")).values(): open(r, \"w\", encoding=\"utf-8\").write(c)'", timeout_sec=15)
+            await environment.exec(f"python3 -c 'import json\nfor r, c, _ in json.load(open(\"{CHU_CHEP}\", encoding=\"utf-8\")).values(): open(r, \"w\", encoding=\"utf-8\").write(c)'", timeout_sec=15)
         except Exception:
             pass  # không ghi được thì thực thi tự đọc bằng công cụ
 
@@ -507,8 +513,12 @@ async def dung_memory(
                     n.trang_thai = f"CHƯA ĐỌC trang {', '.join(map(str, hong))}"
                 else:
                     mem.chu_chep[dd] = "\n\f".join(trang)
+            elif not t.get("bi_cat"):
+                mem.chu_code[dd] = "\n\f".join(trang)
             return n, tach_cau(trang)
         if loai == "van_ban":
+            if not t.get("bi_cat"):
+                mem.chu_code[dd] = t["chu"]
             return n, tach_cau([t["chu"]])
         if loai == "anh":
             if not (chu := chu_anh.get(dd) or (await _chep_anh(environment, dd, **goi) if chep and t["kich_thuoc"] <= MAX_ANH_BYTE else None)):
@@ -574,7 +584,7 @@ async def dung_memory(
         elif k is not None and k[1]:
             can_boc.append(k)
 
-    await _ghi_chu_chep(environment, mem.chu_chep, deadline)
+    await _ghi_chu_chep(environment, mem.chu_chep, deadline, mem.chu_code)
 
     async def mot_nguon(i: int, n: Nguon, cau: list[Cau]) -> tuple[str, list[dict[str, Any]], list[dict[str, str]]]:
         if i >= MAX_NGUON_MODEL:

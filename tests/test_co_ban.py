@@ -36,6 +36,15 @@ def test_ten_bang(d):
         cb.doc_bang_tra = cu
 
 
+def test_ngay_sau():
+    d = dt.date(2025, 4, 18)
+    for chu in ("Ngày phê duyệt cuối: ngày 18 tháng 04 năm 2025", "ký chính thức ngày 18/04/2025 (Ngày phê duyệt cuối: 18/04/2025).", "Ngày phê duyệt\ncuối | 2025-04-18", "Tạo ngày 1/1/2024. Ngày phê duyệt cuối là ngày 18 tháng 4 năm 2025"):
+        assert cb.ngay_sau(chu, "Ngày phê duyệt cuối") == d, chu
+    assert cb.doi_ngay("Ngày 18 tháng 04 năm 2025") == d
+    assert "không có ngày" in loi(cb.ngay_sau, "Tạo ngày 1/1/2024", "Ngày phê duyệt cuối") and "nhiều" in loi(cb.ngay_sau, "Hạn: 1/1/2024. Hạn: 2/1/2024", "Hạn")
+    loi(cb.doi_ngay, "ngày 31 tháng 02 năm 2025")
+
+
 def test_doc_chu(d):
     """Bản scan đã chép thì trả chữ đã chép; tệp không có chữ thì báo lỗi, không trả chuỗi rỗng."""
     import json

@@ -108,7 +108,7 @@ Chỉ làm việc cơ học và không đoán: giá trị không rõ thì ValueE
 - doc_xlsx(tệp, sheet=None, vung="A10:G67", tieu_de=True) -> list dict giữ kiểu của ô, kèm `_dong`; ô trống là None. tieu_de=False thì khóa là "A", "B"... Hỏi cột không có (kể cả bằng .get) thì KeyError.
 - doc_chu(tệp) -> chữ của tệp bất kỳ: txt, docx, PDF, kể cả bản scan và ảnh PNG đã chép sẵn chữ; bảng trong bản scan có dạng "ô | ô | ô" mỗi dòng. Tệp chưa có chữ thì ValueError.
 - doc_bang_tra() -> {tên bảng: {khóa: giá trị}} đã tách từ tài liệu. giai_ma(bytes, "tên bảng") -> chữ, khớp 2 byte trước rồi 1 byte; byte lạ thành U+FFFD.
-- doi_ngay(x, thu_tu="dmy") -> datetime.date từ 05/03/2026, 5-3-2026, 2026-03-05 hoặc ô ngày; ngày không có thật thì ValueError.
+- doi_ngay(x, thu_tu="dmy") -> datetime.date từ 05/03/2026, 5-3-2026, 2026-03-05, "ngày 05 tháng 03 năm 2026" hoặc ô ngày; ngày không có thật thì ValueError. ngay_sau(chữ, "Ngày phê duyệt cuối") -> ngày đứng ngay sau nhãn đó trong một đoạn chữ, viết kiểu nào cũng được.
 - doi_thang(x) -> chữ "YYYY-MM" từ 3/2026, T03/2026, Tháng 3/2026, tháng 3 năm 2026, ô ngày. So tháng trước sau thì phải đổi rồi mới so: chữ "09/2026" lại lớn hơn "02/2027".
 - doi_tien(x) -> int từ "1.250.000 đ", "1,250,000" hoặc số; ô trống, None, "-" thì ValueError nên phải xét trước. lam_tron(x, don_vi, kieu="gan" | "len" | "xuong") -> int: gần nhất, nửa thì lên | làm tròn lên | làm tròn xuống; chọn đúng kiểu quy định viết, chỉ được bỏ kieu khi làm tròn gần nhất tới 1 đồng.
 - ghi_csv(tệp, list dict, cot=[...], tieu_de=True), ghi_xlsx(tệp, list dict, cot=[...], sheet=...), ghi_json(tệp, dữ liệu): tự tạo thư mục, chỉ lấy các cột nêu tên.
@@ -184,7 +184,7 @@ dong = []  # [đường dẫn, byte, nhãn, tệp chữ]
 for i, p in enumerate(tep):
     them, ra = "", ""
     if p in chep and os.path.exists(chep[p][0]):
-        them, ra = "chữ chép từ bản scan", chep[p][0]
+        them, ra = chep[p][2], chep[p][0]
     elif p.lower().endswith(".pdf") and i < 200:
         ra = "/tmp/chu/" + os.path.relpath(p, "/app").replace("/", "_") + ".txt"
         os.makedirs("/tmp/chu", exist_ok=True)
@@ -252,7 +252,7 @@ for p in tep:
         chu = b.decode("utf-8")
     except UnicodeDecodeError:
         chu = "(byte gốc, không phải UTF-8)\n" + "\n".join(repr(x) for x in b.split(b"\n")[:15])
-    if p == bo or len(chu) > tran:
+    if p == bo or len(chu) > tran or p.startswith("/tmp/chu/") and p[:-4].endswith((".txt", ".md", ".csv", ".json")):
         continue
     tran -= len(chu)
     print(f"--- {p}\n{chu}")
@@ -496,7 +496,7 @@ async def lam_buoc(
         # Dữ liệu vừa tải về thì không có gì để soi bằng mắt.
         if ban and not da_doi_chieu and buoc.loai != "doc" and ban not in da_soi and len(da_soi) < TRAN_SOI and not het:
             da_soi.append(ban)
-            return SOI.format(tep="\n\n".join(f"--- {p}{f' ({tep[p]['so']} mục)' if tep[p]['so'] is not None else ''}\n{truncate_text(tep[p]['chu'], TRAN_CHU_TEP)}" for p in ban)) + (lap_tinh.SOI_THEM if da_lap else ""), None
+            return (f"{ban_nghe}\n\n" if (ban_nghe := huong_dan.theo_nghe(de)) else "") + SOI.format(tep="\n\n".join(f"--- {p}{f' ({tep[p]['so']} mục)' if tep[p]['so'] is not None else ''}\n{truncate_text(tep[p]['chu'], TRAN_CHU_TEP)}" for p in ban)) + (lap_tinh.SOI_THEM if da_lap else ""), None
         bc.loi_kiem = loi
         # Thiếu tệp hoặc tệp rỗng thì chắc chắn chưa xong, dù model nói gì.
         if tep is not None and any(not (tep.get(p) or {}).get("byte") for p in buoc.tep):
